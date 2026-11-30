@@ -730,11 +730,16 @@ class LabTestRequestPanel(models.Model):
     requires_attention = models.BooleanField(default=False, help_text="Flagged for immediate attention")
     
     def generate_test_code(self):
-        while True:
-            random_number = ''.join(choices('0123456789', k=4))
+        # Eight digits, not four: four allowed only 10,000 codes, and once a lab
+        # had used them all this loop never ended, hanging every request that
+        # ordered a test (each one holding its DB connection open). Bounded so
+        # an exhausted or unlucky draw fails loudly instead of hanging.
+        for _ in range(20):
+            random_number = ''.join(choices('0123456789', k=8))
             test_id = f"TC-{random_number}"
             if not LabTestRequestPanel.objects.filter(test_code=test_id).exists():
                 return test_id
+        raise RuntimeError("Could not find a free lab test code after 20 attempts.")
             
     def get_patient_name(self):
         return self.patient_sample.process.reference  # Should get you the process track_number or reference ID
