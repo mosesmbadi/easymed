@@ -37,7 +37,15 @@ export default async function handler(req, res) {
             res.status(200).send(Buffer.from(response.data));
 
         } catch (e) {
-            res.status(500).json({ message: e.message || 'Failed to fetch PDF' });
+            // Pass the backend's reason on (e.g. no approved results yet); the
+            // body comes back as bytes because of responseType.
+            const status = e.response?.status ?? 500;
+            let data = null;
+            try {
+                data = JSON.parse(Buffer.from(e.response?.data ?? '').toString('utf8'));
+            } catch (_) { /* not JSON */ }
+            res.status(status).json(data && typeof data === 'object'
+                ? data : { detail: e.message || 'Failed to fetch PDF' });
         }
     } else {
         res.status(404).json({ message: 'path not found!' });

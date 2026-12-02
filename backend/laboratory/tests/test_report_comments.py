@@ -34,7 +34,7 @@ def two_profile_visit(api, patient, company):
     }, format='json')
     assert response.status_code == 201, response.data
     visit = AttendanceProcess.objects.get(pk=response.data['id'])
-    results(visit).update(result='1.0')
+    results(visit).update(result='1.0', result_approved=True)  # only approved results print
     return visit
 
 

@@ -75,7 +75,9 @@ def make_visit(api, patient, company):
         }, format='json')
         assert response.status_code == 201, response.data
         visit = AttendanceProcess.objects.get(pk=response.data['id'])
-        results(visit).update(result='1.0')
+        # Only approved results print. Approved here with no approver named;
+        # approve() names one.
+        results(visit).update(result='1.0', result_approved=True)
         return visit
     return make
 
@@ -221,7 +223,7 @@ def test_approved_by_carries_the_approvers_signature(make_visit, approver, monke
     assert 'signatures/amina.png' in report_html(visit, monkeypatch)
 
 
-def test_an_unapproved_report_keeps_the_sign_off_and_says_so(make_visit, monkeypatch):
+def test_a_report_with_no_named_approver_keeps_the_sign_off_and_says_so(make_visit, monkeypatch):
     text = printed_signoff(make_visit(1), monkeypatch)
 
     assert 'DONE BY' in text

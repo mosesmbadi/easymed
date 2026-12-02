@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
@@ -464,22 +464,34 @@ def download_labtestresult_pdf(request, processtestrequest_id):
     pdf accessed here http://127.0.0.1:8080/download_labtestresult_pdf/26/
     Only displays lab test panels that have results
     '''
-    pdf_file = render_labtestresult_pdf(request, processtestrequest_id)
+    try:
+        pdf_file = render_labtestresult_pdf(request, processtestrequest_id)
+    except NoApprovedResults as exc:
+        return JsonResponse({'detail': str(exc)}, status=400)
     response = HttpResponse(pdf_file, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="labtest_report_{processtestrequest_id}.pdf"'
     return response
 
 
+class NoApprovedResults(Exception):
+    """The visit has no approved result, so there is no report to print."""
+
+
 def render_labtestresult_pdf(request, processtestrequest_id):
-    """The lab report as PDF bytes; also what is emailed to a referring facility."""
+    """The lab report as PDF bytes; also what is emailed to a referring facility.
+
+    Only approved results print: one entered or edited but not yet approved
+    stays off paper until it is approved. Raises NoApprovedResults when the
+    visit has none."""
     processtestrequest = get_object_or_404(ProcessTestRequest, pk=processtestrequest_id)
     labtestrequests = LabTestRequest.objects.filter(process=processtestrequest)
-    
-    # Filter panels to only include those with results
+
     panels = LabTestRequestPanel.objects.filter(
-        lab_test_request__in=labtestrequests
+        lab_test_request__in=labtestrequests, result_approved=True,
     ).exclude(result__isnull=True).exclude(result='')
-    
+    if not panels.exists():
+        raise NoApprovedResults('No approved results to print yet.')
+
     company = Company.current()
 
     # Retrieve the patient from the AttendanceProcess linked via ProcessTestRequest
@@ -528,7 +540,7 @@ def render_labtestresult_pdf(request, processtestrequest_id):
     ordered = in_report_order(panels.select_related('test_panel__units'))
     sections = {}
 
-    # Only process panels that have results (already filtered in the query)
+    # Only approved panels with results (already filtered in the query)
     for panel in ordered:
         # Main profile, then sub profile, then the panels in their order. The
         # rows are sorted that way, so groups appear in the order first met.

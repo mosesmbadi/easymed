@@ -80,6 +80,7 @@ def request_tests(api, patient, profiles, results):
     visit = AttendanceProcess.objects.get(pk=response.data['id'])
     for run in LabTestRequestPanel.objects.filter(lab_test_request__process=visit.process_test_req):
         run.result = results[run.test_panel.name]
+        run.result_approved = True  # only approved results print
         run.save()
     return visit
 

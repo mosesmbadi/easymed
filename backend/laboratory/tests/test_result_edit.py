@@ -6,11 +6,15 @@ are kept, the result is marked edited (an "E" on screen, not on the printout),
 and its approval is withdrawn so nobody else sees the new value until it is
 approved again. An approved result can't be changed quietly by a plain update.
 """
-import pytest
+import json
 
+import pytest
+from django.test import RequestFactory
+
+from laboratory import views as lab_views
 from laboratory.models import LabResultEdit, LabTestRequestPanel
 from laboratory.tests.test_walk_in import (  # noqa: F401  (fixtures)
-    WALK_IN_URL, blood, cash_mode, lab_client, lab_tech, new_patient_payload, renal, urea)
+    WALK_IN_URL, blood, cash_mode, creatinine, lab_client, lab_tech, new_patient_payload, renal, urea)
 
 
 @pytest.fixture(autouse=True)
@@ -112,3 +116,82 @@ def test_is_edited_cannot_be_set_directly(lab_client, approved_run):
 
     approved_run.refresh_from_db()
     assert not approved_run.is_edited
+
+
+# ---------------------------------------------------------------------------
+# The printout carries approved results only.
+# ---------------------------------------------------------------------------
+
+def printed_html(visit_process_id, monkeypatch):
+    rendered = {}
+
+    class CapturingHTML:
+        def __init__(self, string):
+            rendered['html'] = string
+
+        def write_pdf(self):
+            return b'%PDF'
+
+    monkeypatch.setattr(lab_views, 'HTML', CapturingHTML)
+    lab_views.render_labtestresult_pdf(RequestFactory().get('/'), visit_process_id)
+    return rendered['html']
+
+
+@pytest.fixture
+def urea_and_creatinine(lab_client, bench_tech, cash_mode, urea, creatinine, company):
+    response = lab_client.post(WALK_IN_URL, {
+        'new_patient': new_patient_payload(), 'panels': [urea.id, creatinine.id]}, format='json')
+    assert response.status_code == 201, response.data
+    runs = {run.test_panel.name: run for run in LabTestRequestPanel.objects.all()}
+    runs['Urea'].result = '5.1'
+    runs['Urea'].save()
+    runs['Creatinine'].result = '987.6'
+    runs['Creatinine'].save()
+    return runs
+
+
+def approve(client, run):
+    response = client.patch(f'/lab/lab-test-requests-panel/{run.id}/', {'result_approved': True},
+                            format='json')
+    assert response.status_code == 200, response.data
+
+
+@pytest.mark.django_db
+def test_only_approved_results_print(lab_client, urea_and_creatinine, monkeypatch):
+    approve(lab_client, urea_and_creatinine['Urea'])
+
+    html = printed_html(urea_and_creatinine['Urea'].lab_test_request.process_id, monkeypatch)
+
+    assert '5.1' in html
+    assert 'Creatinine' not in html and '987.6' not in html
+
+
+@pytest.mark.django_db
+def test_an_edited_result_stays_off_the_printout_until_approved_again(
+        lab_client, urea_and_creatinine, monkeypatch):
+    urea, creatinine = urea_and_creatinine['Urea'], urea_and_creatinine['Creatinine']
+    approve(lab_client, urea)
+    approve(lab_client, creatinine)
+    process_id = urea.lab_test_request.process_id
+
+    edit(lab_client, creatinine, result='98.7', reason='Wrong dilution')
+    html = printed_html(process_id, monkeypatch)
+    assert 'Creatinine' not in html and '98.7' not in html
+
+    approve(lab_client, creatinine)
+    html = printed_html(process_id, monkeypatch)
+    assert '98.7' in html
+    # The "E" is for the screen only.
+    assert 'is_edited' not in html and '>E<' not in html
+
+
+@pytest.mark.django_db
+def test_nothing_approved_means_no_printout(lab_client, urea_and_creatinine):
+    process_id = urea_and_creatinine['Urea'].lab_test_request.process_id
+
+    with pytest.raises(lab_views.NoApprovedResults):
+        lab_views.render_labtestresult_pdf(RequestFactory().get('/'), process_id)
+
+    response = lab_views.download_labtestresult_pdf(RequestFactory().get('/'), process_id)
+    assert response.status_code == 400
+    assert json.loads(response.content) == {'detail': 'No approved results to print yet.'}

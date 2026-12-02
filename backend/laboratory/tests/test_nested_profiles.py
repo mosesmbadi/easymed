@@ -161,6 +161,7 @@ def test_the_report_prints_sections_in_the_set_order(api, cash_mode, urinalysis,
     visit = walk_in(api, urinalysis, patient)
     for run in LabTestRequestPanel.objects.filter(lab_test_request__process=visit.process_test_req):
         run.result = '1.0'
+        run.result_approved = True  # only approved results print
         run.save()
 
     rendered = {}
@@ -185,6 +186,7 @@ def report_html(api, profile, patient, monkeypatch, result):
     visit = walk_in(api, profile, patient)
     for run in LabTestRequestPanel.objects.filter(lab_test_request__process=visit.process_test_req):
         run.result = result
+        run.result_approved = True  # only approved results print
         run.save()
 
     rendered = {}
@@ -337,6 +339,7 @@ def test_the_report_itself_renders_to_pdf(api, cash_mode, urinalysis, patient, c
     visit = walk_in(api, urinalysis, patient)
     for run in LabTestRequestPanel.objects.filter(lab_test_request__process=visit.process_test_req):
         run.result = '1.0'
+        run.result_approved = True  # only approved results print
         run.save()
 
     pdf = lab_views.render_labtestresult_pdf(RequestFactory().get('/'), visit.process_test_req_id)

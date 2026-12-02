@@ -36,6 +36,14 @@ export const downloadResultPDF = (item_id, item_name, auth) => {
                 resolve({ url });
             })
             .catch((err) => {
+                // The error body arrives as bytes (responseType); decode it so
+                // the reason, e.g. "No approved results to print yet.", shows.
+                const data = err?.response?.data;
+                if (data instanceof ArrayBuffer) {
+                    try {
+                        err.response.data = JSON.parse(new TextDecoder().decode(data));
+                    } catch (_) { /* not JSON */ }
+                }
                 reject(apiErrorMessage(err));
             });
     });

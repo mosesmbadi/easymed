@@ -1,15 +1,17 @@
+name: easymed-demo
+
 services:
   postgres:
     image: postgres:15
-    container_name: easymed-postgres
+    container_name: easymed-postgres-demo
     env_file:
       - ./.env.local
     ports:
-      - "5433:5432"
+      - "5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - mks
+      - demo
     healthcheck:
       # $$ so the container's shell expands it from env_file. A single $ is
       # substituted by Compose on the host, which doesn't read .env.local.
@@ -27,14 +29,14 @@ services:
 
   redis:
     image: redis:7.0-alpine
-    container_name: easymed-redis
+    container_name: easymed-redis-demo
     command: redis-server --appendonly yes --replica-read-only no
     volumes:
       - ./volumes/redis/:/etc/redis/
     ports:
-      - 6379:6379
+      - 6380:6379
     networks:
-      - mks
+      - demo
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -52,7 +54,7 @@ services:
     build:
       context: ./backend
       dockerfile: ./Dockerfile.local
-    container_name: easymed-backend
+    container_name: easymed-backend-demo
     command: python manage.py runserver 0.0.0.0:8080
     # command: uvicorn --host 0.0.0.0 --port 8080 easymed.asgi:application
     volumes:
@@ -68,7 +70,7 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - mks
+      - demo
     healthcheck:
       # migrate --check exits non-zero until all migrations are applied,
       # so dependents (celery, celery-beat) wait for the schema to exist
@@ -85,7 +87,7 @@ services:
 
   worker:
     build: ./backend
-    container_name: easymed-celery-worker
+    container_name: easymed-celery-worker-demo
     restart: unless-stopped
     env_file:
       - ./.env.local
@@ -97,7 +99,7 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - mks
+      - demo
     deploy:
       resources:
         limits:
@@ -106,7 +108,7 @@ services:
 
   celery-beat:
     build: ./backend
-    container_name: easymed-celery-beat
+    container_name: easymed-celery-beat-demo
     command: celery -A easymed beat --loglevel=INFO --scheduler django_celery_beat.schedulers:DatabaseScheduler
     entrypoint: [] # Skip entrypoint to avoid running migrations
     env_file:
@@ -118,7 +120,7 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - mks
+      - demo
     deploy:
       resources:
         limits:
@@ -132,7 +134,7 @@ services:
       args:
         NEXT_PUBLIC_BACKEND_URL: "http://backend:8080"
         NEXT_PUBLIC_HMIS_VERSION: ${NEXT_PUBLIC_HMIS_VERSION:-v0.0.1}
-    container_name: easymed-frontend
+    container_name: easymed-frontend-demo
     restart: unless-stopped
     ports:
       - "0.0.0.0:3030:3000"
@@ -141,7 +143,7 @@ services:
     depends_on:
       - backend
     networks:
-      - mks
+      - demo
     deploy:
       resources:
         limits:
@@ -153,6 +155,6 @@ volumes:
   easymed_node_modules:
 
 networks:
-  mks:
-    name: mks
+  demo:
+    name: demo
     driver: bridge
