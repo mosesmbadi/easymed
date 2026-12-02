@@ -5,6 +5,7 @@ from .models import (
     LabTestPanel,
     LabTestRequest,
     LabTestRequestPanel,
+    LabResultEdit,
     ProcessTestRequest,
     LabEquipment,
     Specimen,
@@ -47,6 +48,7 @@ class LabTestPanelAdmin(admin.ModelAdmin):
 admin.site.register(ProcessTestRequest)
 admin.site.register(LabTestRequest)
 admin.site.register(LabTestRequestPanel)
+admin.site.register(LabResultEdit)
 admin.site.register(LabEquipment)
 
 

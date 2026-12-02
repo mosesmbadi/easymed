@@ -723,7 +723,10 @@ class LabTestRequestPanel(models.Model):
     approved_by = models.ForeignKey(
         CustomUser, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_results')
     is_billed = models.BooleanField(default=False)
-    
+    # Set once a result is changed through Edit (LabResultEdit holds the why
+    # and the old value). Shown as an "E" on screen; never printed.
+    is_edited = models.BooleanField(default=False)
+
     # Auto-generated interpretation based on result value
     auto_interpretation = models.TextField(null=True, blank=True, help_text="Auto-generated interpretation based on result ranges")
     clinical_action = models.TextField(null=True, blank=True, help_text="Recommended clinical action from interpretation")
@@ -833,6 +836,25 @@ class LabTestRequestPanel(models.Model):
 
     def __str__(self):
         return f"{self.test_panel.name}"
+
+
+class LabResultEdit(models.Model):
+    """One change to an entered result: what it was, what it became, who
+    changed it and why. An edit withdraws the approval, so the new value is
+    hidden from other users until someone approves it again."""
+    panel = models.ForeignKey(LabTestRequestPanel, on_delete=models.CASCADE, related_name='edits')
+    previous_result = models.CharField(max_length=45, null=True, blank=True)
+    new_result = models.CharField(max_length=45)
+    reason = models.TextField()
+    edited_by = models.ForeignKey(
+        CustomUser, on_delete=models.SET_NULL, null=True, blank=True, related_name='lab_result_edits')
+    edited_on = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-edited_on', '-id']
+
+    def __str__(self):
+        return f"{self.panel} : {self.previous_result} -> {self.new_result}"
 
 
 class PublicLabTestRequest(models.Model):

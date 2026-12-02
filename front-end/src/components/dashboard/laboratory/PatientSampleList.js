@@ -33,6 +33,7 @@ const PatientSampleList = () => {
     const [showNavButtons] = useState(true);
     const [releaseOpen, setReleaseOpen] = useState(false);
     const [selectedSample, setSelectedSample] = useState(null);
+    const [searchQuery, setSearchQuery] = useState('');
 
     const { phlebotomySamples, releasedSamples } = useSelector((store) => store.laboratory);
     const { processes, patients } = useSelector((store) => store.patient);
@@ -60,6 +61,15 @@ const PatientSampleList = () => {
             };
         });
 
+    // One box searches every column shown: sample code, patient ID and name,
+    // track number and specimen.
+    const query = searchQuery.trim().toLowerCase();
+    const filteredSamples = query
+        ? collectedSamples.filter(ps => [
+            ps.patient_sample_code, ps.patient_id, ps.patient_name, ps.track_number, ps.specimen_name,
+        ].some(value => String(value ?? '').toLowerCase().includes(query)))
+        : collectedSamples;
+
     useEffect(() => {
         dispatch(getAllPhlebotomySamples(auth));
         dispatch(getAllReleasedSamples(auth));
@@ -85,8 +95,17 @@ const PatientSampleList = () => {
     return (
         <div className='p-4'>
             <h2 className='my-6 font-bold text-xl'>Patient Samples</h2>
+            <div className="flex items-center rounded-lg bg-white px-2 mb-4 w-full md:w-1/3">
+                <img className="h-4 w-4" src='/images/svgs/search.svg' alt="" />
+                <input
+                    className="py-2 w-full px-4 bg-transparent rounded-lg focus:outline-none placeholder-font font-thin text-sm"
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    value={searchQuery}
+                    placeholder="Search by sample code, patient ID, name, track no. or specimen"
+                />
+            </div>
             <DataGrid
-                dataSource={collectedSamples}
+                dataSource={filteredSamples}
                 allowColumnReordering={true}
                 rowAlternationEnabled={true}
                 showBorders={true}

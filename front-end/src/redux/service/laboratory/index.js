@@ -177,6 +177,21 @@ export const updateLabRequestPanels = (payload, auth) => {
     })
 }
 
+// Change an entered result; a reason is required and the result goes back
+// for approval.
+export const editLabRequestPanelResult = (panelId, payload, auth) => {
+    const axiosInstance = UseAxios(auth);
+    return new Promise((resolve, reject) => {
+        axiosInstance.post(`${APP_API_URL.EDIT_LAB_RESULT}`, { id: panelId, ...payload })
+            .then((res) => {
+                resolve(res.data)
+            })
+            .catch((err) => {
+                reject(apiErrorMessage(err))
+            })
+    })
+}
+
 export const updateLabRequestPanelResult = (panelId, payload, auth) => {
     const axiosInstance = UseAxios(auth);
     return new Promise((resolve, reject) => {

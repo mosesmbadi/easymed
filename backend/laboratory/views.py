@@ -4,6 +4,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.request import Request
 from rest_framework import generics, viewsets, status
+from rest_framework.exceptions import ValidationError
+from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from django.http import HttpResponse
@@ -37,6 +39,7 @@ from .models import (
     PublicLabTestRequest,
     LabTestPanel,
     LabTestRequestPanel,
+    LabResultEdit,
     ProcessTestRequest,
     PatientSample,
     Specimen,
@@ -66,6 +69,7 @@ from .serializers import (
     PublicLabTestRequestSerializer,
     LabTestPanelSerializer,
     LabTestRequestPanelSerializer,
+    LabResultEditSerializer,
     ProcessTestRequestSerializer,
     PatientSampleSerializer,
     SpecimenSerializer,
@@ -308,10 +312,50 @@ class LabTestRequestPanelViewSet(viewsets.ModelViewSet):
         return context
 
     def perform_update(self, serializer):
+        instance = serializer.instance
+        # An approved result only changes through edit-result, which records
+        # the reason and sends it back for approval.
+        new_result = serializer.validated_data.get('result', instance.result)
+        if instance.result_approved and new_result != instance.result:
+            raise ValidationError(
+                {'result': 'This result is approved. Use Edit and give a reason to change it.'})
         # Whoever approves the result signs the report for it.
         approving = (serializer.validated_data.get('result_approved')
-                     and not serializer.instance.result_approved)
+                     and not instance.result_approved)
         serializer.save(**({'approved_by': self.request.user} if approving else {}))
+
+    @action(detail=True, methods=['post'], url_path='edit-result',
+            permission_classes=[IsLabTechUser | IsSystemsAdminUser])
+    def edit_result(self, request, pk=None):
+        """Change an entered result. A reason is required; the old value and
+        the reason are kept, the result is marked edited, and its approval is
+        withdrawn so other users don't see the new value until it is approved
+        again."""
+        panel = self.get_object()
+        if panel.result is None or panel.result == '':
+            raise ValidationError({'result': 'There is no result to edit yet; enter it instead.'})
+
+        data = LabResultEditSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        new_result = data.validated_data['result']
+        if new_result == panel.result:
+            raise ValidationError({'result': 'The new result is the same as the current one.'})
+
+        with transaction.atomic():
+            LabResultEdit.objects.create(
+                panel=panel,
+                previous_result=panel.result,
+                new_result=new_result,
+                reason=data.validated_data['reason'],
+                edited_by=request.user,
+            )
+            panel.result = new_result
+            panel.is_edited = True
+            panel.result_approved = False
+            panel.approved_by = None
+            panel.save()
+
+        return Response(self.get_serializer(panel).data)
 
 
 def in_report_order(results):

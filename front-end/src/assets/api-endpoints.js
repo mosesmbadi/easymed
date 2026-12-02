@@ -294,6 +294,7 @@ export const APP_API_URL = {
   FETCH_LAB_TEST_PANELS_BY_PROFILE_ID: "/api/laboratory/labtestpanels-byprofile-id",
   SEND_LAB_RESULTS_ITEMS: "/api/laboratory/get-lab-test-result-item",
   FETCH_LAB_TEST_REQUEST_PANELS: "/api/laboratory/lab-test-requests-panel/",
+  EDIT_LAB_RESULT: "/api/laboratory/edit-lab-result",
   FETCH_PANELS_BY_RESULT: "/api/laboratory/lab-test-result-panels-by-lab-test-result-id/",
   FETCH_QUALITATIVE_PANELS_BY_RESULT: "/api/laboratory/qualitative-lab-test-result-panels-by-lab-test-result-id/",
   FETCH_LAB_TEST_RESULT_PANELS: "/api/laboratory/lab-test-results-panel/",

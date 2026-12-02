@@ -4,12 +4,16 @@ import { useSelector } from 'react-redux';
 import { useAuth } from '@/assets/hooks/use-auth';
 import { fetchLabTestPanelsByTestRequestId, updateLabRequestPanels } from '@/redux/service/laboratory';
 import RichTextView from '@/components/common/RichTextView';
+import EditResultModal from './add-result/EditResultModal';
+import EditedBadge from './EditedResultBadge';
+
 
 const TestResultsPanels = ({ test, refreshKey }) => {
   const auth = useAuth()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [resultItems, setResultItems] = useState([])
+  const [editing, setEditing] = useState(null)
   const currentPath = router.pathname;
   const { labTestPanels } = useSelector((store) => store.laboratory);
 
@@ -59,7 +63,7 @@ const TestResultsPanels = ({ test, refreshKey }) => {
 
   const updateApprovedState = (updatedPanel) => {
     setResultItems(prevItems => prevItems.map(panel =>
-      panel.id === updatedPanel.id ? { ...panel, result_approved: updatedPanel.result_approved } : panel
+      panel.id === updatedPanel.id ? { ...panel, ...updatedPanel } : panel
     ));
   }
 
@@ -100,13 +104,16 @@ const TestResultsPanels = ({ test, refreshKey }) => {
         <div key={`${foundPanel.id}_panel`} className='mb-4'>
           <li className='flex justify-between items-center'>
             <span className='w-full py-2'>{foundPanel.name}</span>
-            <span className='w-full text-center py-2'>{item.result}</span>
+            <span className='w-full text-center py-2'>{item.result}{item.is_edited && <EditedBadge item={item} />}</span>
             <span className={`w-full text-center py-2 ${flagColor}`}>{flag}</span>
             <span className='w-full text-center py-2'>{refLow}</span>
             <span className='w-full text-center py-2'>{refHigh}</span>
             <span className='w-full text-center py-2'>{foundPanel.unit_symbol}</span>
             {current_interface === 'lab' && (
-              <div className='w-full text-center py-2 flex justify-end' >
+              <div className='w-full text-center py-2 flex justify-end gap-2' >
+                {item.result && (
+                  <button className="border border-primary text-primary px-3 py-2 text-xs rounded-xl" onClick={() => setEditing({ item, panelName: foundPanel.name })}>edit</button>
+                )}
                 {item.result && (
                   <button className="bg-primary text-white px-3 py-2 text-xs rounded-xl" onClick={() => approveLabResults(item)}>{item.result_approved === false ? 'approve' : 'approved'}</button>
                 )}
@@ -147,7 +154,7 @@ const TestResultsPanels = ({ test, refreshKey }) => {
         <div key={`${foundPanel.id}_panel`} className='mb-4'>
           <li className='flex justify-between items-center'>
             <span className='w-full py-2'>{foundPanel.name}</span>
-            <span className='w-full text-center py-2'>{item.result_approved ? item.result : ""}</span>
+            <span className='w-full text-center py-2'>{item.result_approved ? item.result : ""}{item.result_approved && item.is_edited && <EditedBadge item={item} />}</span>
             <span className={`w-full text-center py-2 ${flagColor}`}>{item.result_approved ? flag : ""}</span>
             <span className='w-full text-center py-2'>{refLow}</span>
             <span className='w-full text-center py-2'>{refHigh}</span>
@@ -192,6 +199,13 @@ const TestResultsPanels = ({ test, refreshKey }) => {
         </li>
         {panels}
       </ul>
+      <EditResultModal
+        open={!!editing}
+        setOpen={(open) => { if (!open) setEditing(null) }}
+        item={editing?.item}
+        panelName={editing?.panelName}
+        onEdited={updateApprovedState}
+      />
     </>
   )
 }

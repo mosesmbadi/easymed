@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import { useSelector } from 'react-redux';
 import { useAuth } from '@/assets/hooks/use-auth';
 import { fetchLabTestPanelsByTestRequestId, updateLabRequestPanels } from '@/redux/service/laboratory';
+import EditedBadge from '@/components/dashboard/laboratory/EditedResultBadge';
 
 const InpatientTestResultsPanels = ({test}) => {
   const auth = useAuth()
@@ -72,7 +73,7 @@ const InpatientTestResultsPanels = ({test}) => {
       return(
         <li key={`${foundPanel.id}_panel`} className='flex justify-between items-center'>
             <span className='w-full py-2'>{foundPanel.name}</span>
-            <span className='w-full text-center py-2'>{item.result}</span>
+            <span className='w-full text-center py-2'>{item.result}{item.is_edited && <EditedBadge item={item} />}</span>
             <span className={`w-full text-center py-2 ${flag === 'high' ? 'text-warning': 'text-orange'}`}>{flag}</span>
             <span className='w-full text-center py-2'>{foundPanel.ref_value_low}</span>
             <span className='w-full text-center py-2'>{foundPanel.ref_value_high}</span>
@@ -90,7 +91,7 @@ const InpatientTestResultsPanels = ({test}) => {
       return(
         <li key={`${foundPanel.id}_panel`} className='flex justify-between items-center'>
           <span className='w-full py-2'>{foundPanel.name}</span>
-          <span className='w-full text-center py-2'>{item.result_approved ? item.result : ""}</span>
+          <span className='w-full text-center py-2'>{item.result_approved ? item.result : ""}{item.result_approved && item.is_edited && <EditedBadge item={item} />}</span>
           <span className={`w-full text-center py-2 ${flag === 'high' ? 'text-warning': 'text-orange'}`}>{item.result_approved ? flag : ""}</span>
           <span className='w-full text-center py-2'>{foundPanel.ref_value_low}</span>
           <span className='w-full text-center py-2'>{foundPanel.ref_value_high}</span>

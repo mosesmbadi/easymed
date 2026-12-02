@@ -214,6 +214,23 @@ class LabTestRequestPanelSerializer(serializers.ModelSerializer):
     is_qualitative = serializers.ReadOnlyField(source='test_panel.is_qualitative')
     is_quantitative = serializers.ReadOnlyField(source='test_panel.is_quantitative')
     tat = serializers.DurationField(source='test_panel.tat', read_only=True)
+    # Only the edit-result action changes these.
+    is_edited = serializers.BooleanField(read_only=True)
+    last_edit = serializers.SerializerMethodField()
+
+    def get_last_edit(self, instance):
+        if not instance.is_edited:
+            return None
+        edit = instance.edits.select_related('edited_by').first()
+        if not edit:
+            return None
+        return {
+            'previous_result': edit.previous_result,
+            'new_result': edit.new_result,
+            'reason': edit.reason,
+            'edited_by': edit.edited_by.get_fullname().strip() if edit.edited_by else None,
+            'edited_on': edit.edited_on,
+        }
 
     def get_sale_price(self, instance):
         item = instance.test_panel.item if instance.test_panel else None
@@ -273,7 +290,15 @@ class LabTestRequestPanelSerializer(serializers.ModelSerializer):
             'auto_interpretation',
             'clinical_action',
             'requires_attention',
+            'is_edited',
+            'last_edit',
         ]
+
+
+class LabResultEditSerializer(serializers.Serializer):
+    """Input for editing an entered result: the new value and why."""
+    result = serializers.CharField(max_length=45, trim_whitespace=True)
+    reason = serializers.CharField(trim_whitespace=True)
 
 
 class LabTestRequestSerializer(serializers.ModelSerializer):
