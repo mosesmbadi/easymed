@@ -1237,7 +1237,11 @@ class SampleConsignmentSerializer(serializers.ModelSerializer):
     def get_patients(self, obj):
         rows = {}
         for request in obj.requests.select_related('process__attendanceprocess__patient', 'test_profile'):
-            visit = request.process.attendanceprocess
+            # A request whose visit is gone (or never got one) has no patient
+            # to show; one bad row must not take down the whole list.
+            visit = getattr(request.process, 'attendanceprocess', None) if request.process else None
+            if visit is None:
+                continue
             row = rows.setdefault(visit.id, {
                 'visit_id': visit.id,
                 'track_number': visit.track_number,
