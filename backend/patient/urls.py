@@ -13,6 +13,7 @@ from .views import (
     PatientByUserIdAPIView,
     # ConvertToAppointmentAPIView,
     PrescribedDrugByPatientIdAPIView,
+    PatientRecordsAPIView,
     PrescribedDrugByPrescriptionViewSet,
     AttendanceProcessViewSet,
 
@@ -43,6 +44,8 @@ urlpatterns = [
     
     # path('appointments/by_patient_id/<int:patient_id>/', AppointmentsByPatientIdAPIView.as_view(), name="appointment-by-patientid"),
     # path('appointments/by_doctor/<int:assigned_doctor_id>/', AppointmentByDoctorView.as_view(), name='appointments-by-doctor'),
+
+    path('patient-records/<int:patient_id>/', PatientRecordsAPIView.as_view(), name='patient-records'),
 
     path('prescribed-drugs/by_patient_id/<int:patient_id>/', PrescribedDrugByPatientIdAPIView.as_view(), name="prescribed-drug-by-patientid"),
 

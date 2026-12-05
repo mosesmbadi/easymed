@@ -164,10 +164,104 @@ class NextOfKinViewSet(viewsets.ModelViewSet):
     queryset = NextOfKin.objects.all()
     serializer_class = NextOfKinSerializer
 
-        
-class ConsultationViewSet(viewsets.ModelViewSet):
-    queryset = Consultation.objects.all()
-    serializer_class = ConsultationSerializer
+
+
+class PatientRecordsAPIView(APIView):
+    """
+    One patient's history of a kind of record, newest first, across every
+    visit (outpatient or admitted): `?kind=notes|referrals|prescriptions`.
+
+    The doctor's desk uses it to view past clinical notes, referrals and
+    prescriptions grouped by date.
+    """
+    KINDS = ('notes', 'referrals', 'prescriptions')
+
+    @staticmethod
+    def _name(user):
+        return user.get_fullname().strip() if user else None
+
+    @staticmethod
+    def _admitted(process_ids):
+        from inpatient.models import PatientAdmission
+        return set(PatientAdmission.objects.filter(
+            attendance_process_id__in=process_ids).values_list('attendance_process_id', flat=True))
+
+    def _notes(self, patient):
+        notes = (Consultation.objects.filter(patient=patient)
+                 .select_related('doctor', 'attendance_process')
+                 .order_by('-date_created'))
+        admitted = self._admitted([n.attendance_process_id for n in notes if n.attendance_process_id])
+        return [{
+            'id': n.id,
+            'date': n.date_created,
+            'track_number': n.attendance_process.track_number if n.attendance_process else None,
+            'inpatient': n.attendance_process_id in admitted,
+            'doctor': self._name(n.doctor),
+            'signs_and_symptoms': n.signs_and_symptoms,
+            'diagnosis': n.diagnosis,
+            'doctors_note': n.doctors_note,
+        } for n in notes]
+
+    def _referrals(self, patient):
+        referrals = (Referral.objects.filter(patient=patient)
+                     .select_related('referred_by', 'reffered_doctor', 'attendance_process')
+                     .order_by('-date_created'))
+        admitted = self._admitted([r.attendance_process_id for r in referrals if r.attendance_process_id])
+        return [{
+            'id': r.id,
+            'date': r.date_created,
+            'track_number': r.attendance_process.track_number if r.attendance_process else None,
+            'inpatient': r.attendance_process_id in admitted,
+            'referred_by': self._name(r.referred_by),
+            'referred_doctor': self._name(r.reffered_doctor),
+            'type': r.get_type_display(),
+            'service': r.get_service_display(),
+            'preferred_provider': r.preferred_provider,
+            'provider_email_contact': r.provider_email_contact,
+            'note': r.note,
+        } for r in referrals]
+
+    def _prescriptions(self, patient):
+        processes = (AttendanceProcess.objects.filter(patient=patient, prescription__isnull=False)
+                     .select_related('prescription', 'prescription__created_by', 'doctor')
+                     .prefetch_related(Prefetch(
+                         'prescription__attendance_prescribed_drugs',
+                         queryset=PrescribedDrug.objects.select_related('item').order_by('created_at')))
+                     .order_by('-created_at'))
+        admitted = self._admitted([p.id for p in processes])
+        records = []
+        for process in processes:
+            drugs = list(process.prescription.attendance_prescribed_drugs.all())
+            if not drugs:
+                continue
+            records.append({
+                'id': process.prescription.id,
+                'date': drugs[0].created_at,
+                'track_number': process.track_number,
+                'inpatient': process.id in admitted,
+                'prescribed_by': self._name(process.prescription.created_by or process.doctor),
+                'drugs': [{
+                    'id': d.id,
+                    'item_name': d.item.name,
+                    'dosage': d.dosage,
+                    'frequency': d.frequency,
+                    'duration': d.duration,
+                    'quantity': d.quantity,
+                    'note': d.note,
+                    'is_dispensed': d.is_dispensed,
+                    'date': d.created_at,
+                } for d in drugs],
+            })
+        records.sort(key=lambda r: r['date'], reverse=True)
+        return records
+
+    def get(self, request, patient_id, *args, **kwargs):
+        patient = get_object_or_404(Patient, id=patient_id)
+        kind = request.query_params.get('kind')
+        if kind not in self.KINDS:
+            return Response({'error': f"kind must be one of {', '.join(self.KINDS)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response(getattr(self, f'_{kind}')(patient))
 
 
 class PublicAppointmentViewSet(viewsets.ModelViewSet):

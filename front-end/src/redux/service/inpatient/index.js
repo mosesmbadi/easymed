@@ -136,6 +136,8 @@ export const fetchAdmittedPatients = (auth, ward, admission_id='', processFilter
             params: {
                 ward: ward,
                 admission_id: admission_id,
+                // The inpatient list shows only patients still in a ward bed.
+                status: admission_id ? null : 'admitted',
                 search_field: selectedSearchFilter.value ? selectedSearchFilter.value : null,
                 search_value: processFilter.search,
             }

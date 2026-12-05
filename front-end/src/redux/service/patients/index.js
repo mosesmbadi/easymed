@@ -154,6 +154,23 @@ export const assignDoctor = (payload) => {
     })
 }
 
+// A patient's past records of one kind ('notes', 'referrals' or
+// 'prescriptions'), newest first, from every visit, outpatient or inpatient.
+export const fetchPatientRecords = (auth, patient_id, kind) => {
+    const axiosInstance = UseAxios(auth);
+    return new Promise((resolve, reject) => {
+        axiosInstance.get(`${APP_API_URL.PATIENT_RECORDS}`, {
+            params: { patient_id, kind }
+        })
+            .then((res) => {
+                resolve(res.data)
+            })
+            .catch((err) => {
+                reject(apiErrorMessage(err))
+            })
+    })
+}
+
 // Consult are clinical notes made by doctors during patient consultation
 export const consultPatient = (auth, payload) => {
     const axiosInstance = UseAxios(auth);

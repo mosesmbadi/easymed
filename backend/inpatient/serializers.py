@@ -58,11 +58,34 @@ class PatientAdmissionSerializer(serializers.ModelSerializer):
 
 
     def validate(self, attrs):
-        bed = attrs.get("bed")
-        ward = attrs.get("ward")
-
         # For update, get the current instance
         instance = getattr(self, 'instance', None)
+
+        # An inpatient always has a ward and a bed: required on admission,
+        # and an update may change them but not clear them.
+        if instance is None:
+            for field in ("ward", "bed"):
+                if not attrs.get(field):
+                    raise serializers.ValidationError(
+                        {field: f"A {field} is required to admit a patient."}
+                    )
+            patient = attrs.get("patient")
+            if patient and PatientAdmission.objects.filter(
+                patient=patient, discharge__isnull=True,
+                ward__isnull=False, bed__isnull=False,
+            ).exists():
+                raise serializers.ValidationError(
+                    {"patient": "This patient is already admitted. Discharge them first."}
+                )
+        else:
+            for field in ("ward", "bed"):
+                if field in attrs and not attrs[field]:
+                    raise serializers.ValidationError(
+                        {field: f"An admitted patient must keep a {field}."}
+                    )
+
+        bed = attrs.get("bed")
+        ward = attrs.get("ward", getattr(instance, "ward", None))
 
         if bed:
             # Check if the bed is already assigned to another active admission

@@ -233,3 +233,59 @@ def test_discharge_patient_referral_missing_data(authenticated_doctor_client, pa
     assert 'Referral details are required' in str(response.data)
     assert PatientDischarge.objects.count() == 0
 
+
+
+@pytest.mark.django_db
+def test_admitting_moves_visit_to_inpatient_track(authenticated_doctor_client, doctor, patient, ward, bed):
+    """Admitting from the doctor's desk moves the visit off the desk."""
+    from patient.models import AttendanceProcess
+    process = AttendanceProcess.objects.create(
+        patient=patient, reason="Fever", created_by=doctor, track='doctor')
+
+    response = authenticated_doctor_client.post(reverse('inpatient:patient-admission-list'), {
+        'patient': patient.id, 'ward': ward.id, 'bed': bed.id,
+        'reason_for_admission': 'Fever', 'attendance_process': process.id,
+    }, format='json')
+
+    assert response.status_code == status.HTTP_201_CREATED
+    process.refresh_from_db()
+    assert process.track == 'inpatient'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('missing', ['ward', 'bed'])
+def test_admission_needs_ward_and_bed(authenticated_doctor_client, doctor, patient, ward, bed, missing):
+    """No patient is admitted without a ward and a bed."""
+    from patient.models import AttendanceProcess
+    process = AttendanceProcess.objects.create(patient=patient, reason="Fever", created_by=doctor)
+    payload = {
+        'patient': patient.id, 'ward': ward.id, 'bed': bed.id,
+        'reason_for_admission': 'Fever', 'attendance_process': process.id,
+    }
+    payload.pop(missing)
+
+    response = authenticated_doctor_client.post(
+        reverse('inpatient:patient-admission-list'), payload, format='json')
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert missing in response.data
+    assert PatientAdmission.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_admitted_list_leaves_out_discharged(authenticated_doctor_client, doctor, patient, ward, bed):
+    """Once discharged, a patient is no longer on the inpatient list."""
+    from patient.models import AttendanceProcess
+    process = AttendanceProcess.objects.create(patient=patient, reason="Fever", created_by=doctor)
+    admission = PatientAdmission.objects.create(
+        patient=patient, ward=ward, bed=bed, reason_for_admission='Fever',
+        attendance_process=process, admitted_by=doctor)
+    url = reverse('inpatient:patient-admission-list')
+
+    response = authenticated_doctor_client.get(url, {'status': 'admitted'})
+    assert [a['id'] for a in response.data] == [admission.id]
+
+    PatientDischarge.objects.create(admission=admission, discharged_by=doctor)
+
+    response = authenticated_doctor_client.get(url, {'status': 'admitted'})
+    assert response.data == []

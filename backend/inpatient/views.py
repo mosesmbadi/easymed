@@ -2,6 +2,7 @@ import logging
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db.models import Prefetch
+from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from django.http import HttpResponse
 from django.utils import timezone
@@ -62,20 +63,24 @@ class PatientAdmissionViewSet(viewsets.ModelViewSet):
         bed = serializer.validated_data.get("bed")
 
         try:
-            if bed:
-                bed.status = "occupied"
-                bed.save()
-            instance = serializer.save(admitted_by=request.user)
+            with transaction.atomic():
+                if bed:
+                    bed.status = "occupied"
+                    bed.save()
+                instance = serializer.save(admitted_by=request.user)
+                # Admitting moves the visit off the doctor's desk and into
+                # the inpatient track.
+                process = instance.attendance_process
+                if process and process.track != "inpatient":
+                    process.track = "inpatient"
+                    process.save(update_fields=["track"])
             return Response(self.get_serializer(instance).data, status=status.HTTP_201_CREATED)
         except Exception as e:
             return Response(
                 {"Cannot admit patient": str(e)}, status=status.HTTP_400_BAD_REQUEST
             )
 
-    def perform_create(self, serializer):
-        serializer.save(referred_by=self.request.user)
 
-    
 class WardNurseAssignmentViewSet(viewsets.ModelViewSet):
     queryset = WardNurseAssignment.objects.all()
     serializer_class = WardNurseAssignmentSerializer

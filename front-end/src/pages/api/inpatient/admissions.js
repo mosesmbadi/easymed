@@ -32,6 +32,9 @@ export default async function handler(req, res) {
 
             const params = new URLSearchParams();
             if (query.ward) params.set('ward', query.ward);
+            // Status filters the list only: fetching one admission by id must
+            // still find it after discharge.
+            if (query.status && !query.admission_id) params.set('status', query.status);
             if (search_field) params.set('search_field', search_field);
             if (search_value) params.set('search', search_value);
 

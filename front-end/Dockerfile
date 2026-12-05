@@ -22,6 +22,12 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL \
     NEXT_PUBLIC_HMIS_VERSION=$NEXT_PUBLIC_HMIS_VERSION
 
+# next build needs more heap than Node allows by default on a small server
+# (it ran out at ~1 GB on a Lightsail box). Raise it with
+# --build-arg NODE_BUILD_MEMORY_MB=...; the machine needs that much RAM + swap.
+ARG NODE_BUILD_MEMORY_MB=3072
+ENV NODE_OPTIONS="--max-old-space-size=${NODE_BUILD_MEMORY_MB}"
+
 # Fail here, with the build output visible, rather than at the runner's COPY
 # with a bare "not found" if next build didn't produce the standalone bundle.
 RUN npm run build && test -f .next/standalone/server.js && test -d .next/static

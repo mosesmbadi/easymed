@@ -107,9 +107,11 @@ const InpatientSlice = createSlice({
       );
     },
     updateAdmissionStoreDischargeData: (state, action) => {
+      // A discharged patient leaves the inpatient list (they stay on the
+      // main patient list and in their records).
       const updatedAdmission = action.payload;
-      state.patients = state.patients.map((patient) =>
-        parseInt(patient.attendance_process) === parseInt(updatedAdmission.attendance_process) ? {...patient, ward: null, bed: null, discharged: updatedAdmission.discharge_types} : patient
+      state.patients = state.patients.filter((patient) =>
+        patient.admission_id !== updatedAdmission.admission_id
       );
     },
     assignedNurses: (state, action) => {

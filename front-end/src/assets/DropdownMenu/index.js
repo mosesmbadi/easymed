@@ -61,7 +61,7 @@ const CmtDropdownMenu = ({ TriggerComponent, items, onItemClick }) => {
         transformOrigin={{ vertical: 'top', horizontal: 'center' }}>
         {menuItems?.map((item, index) => {
           return (
-            <MenuItem key={index} disabled={item.disabled} onClick={event => handleMenuItemClick({ ...item }, index, event)}>
+            <MenuItem key={index} disabled={item.disabled} divider={!!item.divider} onClick={event => handleMenuItemClick({ ...item }, index, event)}>
               {item.icon}
               <div className="ml-2">{item.label}</div>
             </MenuItem>

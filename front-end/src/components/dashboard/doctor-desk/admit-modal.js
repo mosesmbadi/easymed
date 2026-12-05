@@ -10,7 +10,7 @@ import { toast } from 'react-toastify';
 import { admitPatient } from '@/redux/service/inpatient';
 import { fetchHospitalBeds, fetchHospitalWards } from '@/redux/features/inpatient';
 
-const AdmitModal = ({admitOpen, setAdmitOpen, selectedRowdata}) => {
+const AdmitModal = ({admitOpen, setAdmitOpen, selectedRowdata, onAdmitted}) => {
   const auth = useAuth();
   const dispatch = useDispatch();
   const [loading, setLoading] = useState(false);
@@ -50,7 +50,10 @@ const AdmitModal = ({admitOpen, setAdmitOpen, selectedRowdata}) => {
       setLoading(true);
       await admitPatient(auth, formData);
       setLoading(false);
+      toast.success("Patient admitted and moved to In-patient");
       handleClose();
+      // The visit is now on the inpatient track: reload so it leaves the desk.
+      if (onAdmitted) onAdmitted();
     } catch (err) {
       toast.error(err);
       setLoading(false);

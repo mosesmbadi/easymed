@@ -18,7 +18,8 @@ class PatientAdmissionFilter(filters.FilterSet):
 
     def filter_status(self, queryset, name, value):
         if value == "admitted":
-            return queryset.filter(discharge__isnull=True)
+            # In the ward now: not discharged, and holding a ward and a bed.
+            return queryset.filter(discharge__isnull=True, ward__isnull=False, bed__isnull=False)
         elif value == "discharged":
             return queryset.filter(discharge__isnull=False)
         return queryset

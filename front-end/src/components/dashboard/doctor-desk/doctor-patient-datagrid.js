@@ -11,7 +11,7 @@ import ReferPatientModal from "../patient/refer-patient-modal";
 import ConsultPatientModal from "./consult-modal";
 import PrescribePatientModal from "./prescribe-patient-modal";
 import { BiTransferAlt } from "react-icons/bi";
-import { FaBed, FaRobot, FaExclamationTriangle, FaFlask } from "react-icons/fa";
+import { FaBed, FaRobot, FaExclamationTriangle, FaFlask, FaHistory } from "react-icons/fa";
 import { MdOutlineContactSupport } from "react-icons/md";
 import { useDispatch, useSelector } from "react-redux";
 import { getAllPatients, getAllProcesses } from "@/redux/features/patients";
@@ -27,12 +27,21 @@ import ProcessesTruncatedNotice from '@/components/common/process/ProcessesTrunc
 import TodayOnlyToggle, { visitedOn } from '@/components/common/process/TodayOnlyToggle';
 import AdmitModal from "./admit-modal";
 import AITriageModal from "./ai-triage-modal";
+import PatientRecordsModal from "./PatientRecordsModal";
 
 const DataGrid = dynamic(() => import("devextreme-react/data-grid"), {
   ssr: false,
 });
 
 const allowedPageSizes = [5, 10, 'all'];
+
+// Each record kind has an add action and a view action; the view shows the
+// patient's records from every visit, grouped by date.
+const VIEW_RECORDS = {
+  "view referrals": "referrals",
+  "view notes": "notes",
+  "view prescriptions": "prescriptions",
+};
 
 const getActions = () => {
   let actions = [
@@ -42,19 +51,37 @@ const getActions = () => {
       icon: <BiTransferAlt className="text-card text-xl mx-2" />,
     },
     {
+      action: "view referrals",
+      label: "View Referrals",
+      icon: <FaHistory className="text-card text-xl mx-2" />,
+      divider: true,
+    },
+    {
       action: "consult",
-      label: "Clinical Notes",
+      label: "Add Clinical Notes",
       icon: <BiSupport className="text-card text-xl mx-2" />,
     },
     {
-      action: "admit",
-      label: "Admit",
-      icon: <FaBed className="text-card text-xl mx-2" />,
+      action: "view notes",
+      label: "View Clinical Notes",
+      icon: <FaHistory className="text-card text-xl mx-2" />,
+      divider: true,
     },
     {
       action: "prescribe",
       label: "Prescribe",
       icon: <GiMedicinePills className="text-card text-xl mx-2" />,
+    },
+    {
+      action: "view prescriptions",
+      label: "View Prescriptions",
+      icon: <FaHistory className="text-card text-xl mx-2" />,
+      divider: true,
+    },
+    {
+      action: "admit",
+      label: "Admit",
+      icon: <FaBed className="text-card text-xl mx-2" />,
     },
     {
       action: "send to lab",
@@ -82,6 +109,7 @@ const DoctorPatientDataGrid = () => {
   const [labOpen, setLabOpen] = useState(false);
   const [admitOpen, setAdmitOpen] = useState(false);
   const [aiTriageOpen, setAiTriageOpen] = useState(false);
+  const [recordsKind, setRecordsKind] = useState(null);
   const userActions = getActions();
   const dispatch = useDispatch();
   const auth = useAuth();
@@ -141,8 +169,13 @@ const DoctorPatientDataGrid = () => {
     }
   }, [auth]);
 
-  const onMenuClick = async (menu, data) => {
-    if (menu.action === "refer") {
+  // Not async: the dropdown swaps in whatever this returns, so a Promise
+  // would blank the menu item.
+  const onMenuClick = (menu, data) => {
+    if (VIEW_RECORDS[menu.action]) {
+      setSelectedRowData(data);
+      setRecordsKind(VIEW_RECORDS[menu.action]);
+    } else if (menu.action === "refer") {
       setSelectedRowData(data);
       setOpen(true);
     } else if (menu.action === "consult") {
@@ -202,16 +235,16 @@ const DoctorPatientDataGrid = () => {
   // Opens on today's visits; a search looks through every day.
   const [todayOnly, setTodayOnly] = useState(true);
 
+  const loadProcesses = () => dispatch(getAllProcesses(
+    auth, null,
+    { ...processFilter, visited_on: visitedOn(todayOnly, processFilter.search) },
+    selectedSearchFilter));
+
   useEffect(() => {
     if (!auth) return;
     // Debounced: the backend filters by track and search, so reload when
     // either changes (500ms after the last keystroke).
-    const timerId = setTimeout(() => {
-      dispatch(getAllProcesses(
-        auth, null,
-        { ...processFilter, visited_on: visitedOn(todayOnly, processFilter.search) },
-        selectedSearchFilter))
-    }, 500);
+    const timerId = setTimeout(loadProcesses, 500);
     return () => {
       clearTimeout(timerId);
     };
@@ -303,7 +336,14 @@ const DoctorPatientDataGrid = () => {
       />)} */}
       {resultOpen && (<ApproveResults selectedData={selectedRowData} approveOpen={resultOpen} setApproveOpen={setResultOpen} />)}
 
-      {admitOpen && (<AdmitModal admitOpen={admitOpen} setAdmitOpen={setAdmitOpen} selectedRowdata={selectedRowData} />)}
+      {admitOpen && (<AdmitModal admitOpen={admitOpen} setAdmitOpen={setAdmitOpen} selectedRowdata={selectedRowData} onAdmitted={loadProcesses} />)}
+
+      {recordsKind && (<PatientRecordsModal
+        open={!!recordsKind}
+        setOpen={(value) => { if (!value) setRecordsKind(null); }}
+        patientId={selectedRowData.patient}
+        kind={recordsKind}
+      />)}
 
       {aiTriageOpen && (<AITriageModal
         open={aiTriageOpen}
