@@ -17,7 +17,10 @@ from rest_framework import filters
 from drf_spectacular.utils import (extend_schema)
 
 
-from authperms.permissions import (IsReceptionistUser)
+from rest_framework.permissions import SAFE_METHODS, BasePermission
+from authperms.permissions import (
+    IsDoctorUser, IsLabTechUser, IsNurseUser, IsReceptionistUser,
+)
 from utils.purge import ForceDeleteMixin, purge_patient
 from laboratory.models import LabTestRequest
 from company.models import Company
@@ -72,12 +75,22 @@ class ContactDetailsViewSet(viewsets.ModelViewSet):
     serializer_class = ContactDetailsSerializer
 
 
+class IsReadOnlyRequest(BasePermission):
+    def has_permission(self, request, view):
+        return request.method in SAFE_METHODS
+
+
 class PatientViewSet(ForceDeleteMixin, viewsets.ModelViewSet):
     queryset = (Patient.objects.select_related('referred_from')
                 .prefetch_related('insurances').order_by('-id'))
     serializer_class = PatientSerializer
     filterset_class = PatientFilter
-    permission_classes = (IsReceptionistUser,)
+    # Receptionists (and admins) manage patients; clinical staff (lab, doctors,
+    # nurses) only need to read them, e.g. the lab sample-collection modal.
+    permission_classes = (
+        IsReceptionistUser
+        | (IsReadOnlyRequest & (IsDoctorUser | IsNurseUser | IsLabTechUser)),
+    )
     filter_backends = [PatientFilterSearch, DjangoFilterBackend]
     search_fields = [
         'unique_id', 'first_name', 'email', 'phone',

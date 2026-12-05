@@ -1,4 +1,41 @@
+# EasyMed demo stack.
+#
+# Nothing is built here: the backend and frontend images are pulled from
+# Docker Hub, the same images the easymed CI pushes and the afurqan deployment
+# runs. Pin a version with EASYMED_TAG (a commit SHA of the easymed repo);
+# it defaults to latest, which tracks main.
+#
+#   docker compose -f docker-compose-demo.yml pull
+#   docker compose -f docker-compose-demo.yml up -d
+#
+# Redis is not run here. The demo uses the afurqan stack's `redis` container
+# (alfurqan-esymed/docker-compose.yml), so that stack must be up first: this
+# file joins its `afurqan` network. The demo keeps to Redis DB 1 so its Celery
+# queue and websocket messages never mix with afurqan's, which use DB 0.
+#
+# Celery worker and beat stay in this file on purpose. The afurqan worker and
+# beat are connected to the afurqan database, so demo tasks sent to them would
+# run against afurqan's data.
+#
+# Name collisions: the afurqan network also has containers called `postgres`
+# and `api`. The demo backend reaches its own database as
+# easymed-postgres-demo, never `postgres`, and only answers to `api` on the
+# demo network, which is the only network the demo frontend is on.
+
 name: easymed-demo
+
+x-easymed-backend: &easymed-backend
+  image: ${EASYMED_IMAGE_NAMESPACE:-mosesmbadi}/easymed-backend:${EASYMED_TAG:-latest}
+  restart: unless-stopped
+  env_file:
+    - ./.env.local
+  # Override the hosts in .env.local, which point at `postgres` and `redis`
+  # on DB 0: both would reach the afurqan containers' data.
+  environment:
+    POSTGRES_HOST: easymed-postgres-demo
+    CELERY_BROKER_URL: redis://redis:6379/1
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    CHANNEL_LAYERS_REDIS_URL: redis://redis:6379/1
 
 services:
   postgres:
@@ -27,53 +64,28 @@ services:
           memory: 1G
           cpus: "1.0"
 
-  redis:
-    image: redis:7.0-alpine
-    container_name: easymed-redis-demo
-    command: redis-server --appendonly yes --replica-read-only no
-    volumes:
-      - ./volumes/redis/:/etc/redis/
-    ports:
-      - 6380:6379
-    networks:
-      - demo
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 10s
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-          cpus: "0.5"
-
   backend:
-    build:
-      context: ./backend
-      dockerfile: ./Dockerfile.local
+    <<: *easymed-backend
     container_name: easymed-backend-demo
-    command: python manage.py runserver 0.0.0.0:8080
-    # command: uvicorn --host 0.0.0.0 --port 8080 easymed.asgi:application
-    volumes:
-      - ./backend:/app
+    command: uvicorn --host 0.0.0.0 --port 8080 easymed.asgi:application
     ports:
       - "0.0.0.0:9000:8080"
-    env_file:
-      - ./.env.local
-    restart: unless-stopped
+    # Uploaded files (logo, signatures, documents) live under MEDIA_ROOT;
+    # a volume keeps them when the container is recreated on a new image.
+    volumes:
+      - media:/app/easymed/static/images
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     networks:
-      - demo
+      demo:
+        # The frontend image calls http://api:8080/.
+        aliases:
+          - api
+      afurqan: {}
     healthcheck:
       # migrate --check exits non-zero until all migrations are applied,
-      # so dependents (celery, celery-beat) wait for the schema to exist
+      # so dependents (worker, celery-beat) wait for the schema to exist
       test: ["CMD", "python", "manage.py", "migrate", "--check"]
       interval: 10s
       timeout: 15s
@@ -86,20 +98,16 @@ services:
           cpus: "1.0"
 
   worker:
-    build: ./backend
+    <<: *easymed-backend
     container_name: easymed-celery-worker-demo
-    restart: unless-stopped
-    env_file:
-      - ./.env.local
     command: celery -A easymed worker --loglevel=INFO
     entrypoint: [] # Skip entrypoint to avoid running migrations
     depends_on:
       backend:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     networks:
       - demo
+      - afurqan
     deploy:
       resources:
         limits:
@@ -107,20 +115,16 @@ services:
           cpus: "1.0"
 
   celery-beat:
-    build: ./backend
+    <<: *easymed-backend
     container_name: easymed-celery-beat-demo
     command: celery -A easymed beat --loglevel=INFO --scheduler django_celery_beat.schedulers:DatabaseScheduler
     entrypoint: [] # Skip entrypoint to avoid running migrations
-    env_file:
-      - ./.env.local
-    restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     networks:
       - demo
+      - afurqan
     deploy:
       resources:
         limits:
@@ -128,12 +132,7 @@ services:
           cpus: "0.25"
 
   frontend:
-    build:
-      context: ./front-end
-      dockerfile: ./Dockerfile
-      args:
-        NEXT_PUBLIC_BACKEND_URL: "http://backend:8080"
-        NEXT_PUBLIC_HMIS_VERSION: ${NEXT_PUBLIC_HMIS_VERSION:-v0.0.1}
+    image: ${EASYMED_IMAGE_NAMESPACE:-mosesmbadi}/easymed-frontend:${EASYMED_TAG:-latest}
     container_name: easymed-frontend-demo
     restart: unless-stopped
     ports:
@@ -142,6 +141,8 @@ services:
       - ./.env.local
     depends_on:
       - backend
+    # Demo network only, so `api` resolves to the demo backend and never to
+    # the afurqan one.
     networks:
       - demo
     deploy:
@@ -152,9 +153,13 @@ services:
 
 volumes:
   postgres_data:
-  easymed_node_modules:
+  media:
 
 networks:
   demo:
     name: demo
     driver: bridge
+  # Created by alfurqan-esymed/docker-compose.yml; gives access to its redis.
+  afurqan:
+    name: afurqan
+    external: true

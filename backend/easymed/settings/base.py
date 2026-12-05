@@ -305,7 +305,9 @@ CHANNEL_LAYERS = {
     'default': {
         'BACKEND': 'channels_redis.core.RedisChannelLayer',
         'CONFIG': {
-            'hosts': [('redis', 6379)],
+            # A URL so a stack sharing a Redis server can use its own DB index
+            # (the demo uses /1) and not receive another deployment's messages.
+            'hosts': [config('CHANNEL_LAYERS_REDIS_URL', 'redis://redis:6379/0')],
         },
     },
 }
