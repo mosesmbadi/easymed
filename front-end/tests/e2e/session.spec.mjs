@@ -12,8 +12,8 @@ test.describe("logging in", () => {
     await installFakeBackend(context);
 
     await page.goto("/auth/login");
-    await page.getByPlaceholder("Email").fill("tech@lab.test");
-    await page.getByPlaceholder("Password").fill("secret");
+    await page.getByLabel("Email", { exact: true }).fill("tech@lab.test");
+    await page.getByLabel("Password", { exact: true }).fill("secret");
     await page.locator('button[type="submit"]').click();
     await page.waitForURL(/\/dashboard/);
 
@@ -152,8 +152,8 @@ test.describe("the 30 minute idle logout", () => {
     await page.clock.fastForward("31:00");
     await page.waitForURL(LOGIN);
 
-    await page.getByPlaceholder("Email").fill("tech@lab.test");
-    await page.getByPlaceholder("Password").fill("secret");
+    await page.getByLabel("Email", { exact: true }).fill("tech@lab.test");
+    await page.getByLabel("Password", { exact: true }).fill("secret");
     await page.locator('button[type="submit"]').click();
     await page.waitForURL(/\/dashboard/);
 

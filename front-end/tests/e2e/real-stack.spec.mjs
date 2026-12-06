@@ -23,8 +23,8 @@ test.skip(!process.env.E2E_REAL, "Needs the real stack: set E2E_REAL=1");
 
 const logIn = async (page) => {
   await page.goto("/auth/login");
-  await page.getByPlaceholder("Email").fill(EMAIL);
-  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByLabel("Email", { exact: true }).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/dashboard/);
 };
