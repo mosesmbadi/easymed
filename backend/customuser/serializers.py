@@ -115,9 +115,12 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
 
 class DoctorSerializer(serializers.ModelSerializer):
+    # The doctors list goes to every staff user's browser (pickers, sidebar,
+    # admin grid): send only what those screens show, never the password hash.
     class Meta:
         model = Doctor
-        fields = "__all__"
+        fields = ("id", "first_name", "last_name", "email", "role", "profession", "is_active")
+        read_only_fields = fields
 
 
 class NurseSerializer(serializers.ModelSerializer):

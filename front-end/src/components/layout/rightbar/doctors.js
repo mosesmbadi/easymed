@@ -36,9 +36,11 @@ const Doctors = () => {
                   <p>{doc.last_name}</p>
                 </div>
               </div>
-              <div className="text-xs">
-                <p className="text-success font-bold">{doc.email}</p>
-              </div>
+              <span
+                className={`w-2 h-2 rounded-full mr-1 ${doc.is_active ? "bg-success" : "bg-warning"}`}
+                title={doc.is_active ? "Active" : "Inactive"}
+                aria-label={doc.is_active ? "Active" : "Inactive"}
+              />
             </div>
           ))}
         </>

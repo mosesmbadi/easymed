@@ -178,3 +178,27 @@
     opacity: 0;
   }
 }
+
+/* Login illustration (components/auth/InteropIllustration.js): data moving
+   along the lines between departments, and a live heart trace. */
+.interop-flow {
+  stroke-dasharray: 6 10;
+  animation: interop-dash 1.1s linear infinite;
+}
+@keyframes interop-dash {
+  to { stroke-dashoffset: -32; }
+}
+.interop-ecg {
+  stroke-dasharray: 70 260;
+  animation: interop-ecg 2.2s linear infinite;
+}
+@keyframes interop-ecg {
+  from { stroke-dashoffset: 330; }
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .interop-flow,
+  .interop-ecg { animation: none; }
+  .interop-ecg { stroke-dasharray: none; }
+  .interop-motion { display: none; }
+}
