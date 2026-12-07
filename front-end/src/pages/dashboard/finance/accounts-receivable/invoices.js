@@ -12,39 +12,44 @@ import { getAllPatients } from '@/redux/features/patients';
 import { Column, Paging, Pager, Scrolling } from 'devextreme-react/data-grid';
 import CmtDropdownMenu from '@/assets/DropdownMenu';
 import { LuMoreHorizontal } from 'react-icons/lu';
-import { MdLocalPrintshop, MdPayment, MdPhoneIphone } from 'react-icons/md';
+import { MdLocalPrintshop, MdPhoneIphone } from 'react-icons/md';
 import { CiMoneyCheck1 } from 'react-icons/ci';
 import { FaPrint } from 'react-icons/fa';
 import { downloadPDF } from '@/redux/service/pdfs';
-import { updateInvoices } from '@/redux/service/billing';
 import { toast } from 'react-toastify';
 import ViewInvoiceItems from '@/components/dashboard/billing/ViewInvoiceItemsModal';
 import SearchOnlyFilter from '@/components/common/process/SearchOnly';
 import MpesaPromptModal from '@/components/dashboard/billing/MpesaPromptModal';
+import InvoiceStatusBadge from '@/components/dashboard/billing/InvoiceStatusBadge';
 
 const DataGrid = dynamic(() => import('devextreme-react/data-grid'), { ssr: false });
 const allowedPageSizes = [5,10,'all'];
 
+// 'pending' is unpaid. The server's 'pending' filter also returns part-paid
+// invoices (still owed); the exact status filter below narrows it to unpaid.
 const statusOptions = [
   { value: 'all', label: 'All' },
-  { value: 'pending', label: 'Pending' },
+  { value: 'pending', label: 'Unpaid' },
+  { value: 'partial', label: 'Partially Paid' },
   { value: 'paid', label: 'Paid' },
 ];
 
+// There is no "Mark as Paid": an invoice turns paid only when receipts cover
+// it, so every payment goes through Receive Payment and leaves a receipt.
 // M-Pesa prompts only when the deployment has Daraja set up.
 const getActions = (isPaid = false, mpesa = false) => {
   const actions = [
     { action: 'print', label: 'Print', icon: <MdLocalPrintshop className='text-success text-xl mx-2' /> },
     { action: 'invoice_items', label: 'Invoice Items', icon: <CiMoneyCheck1 className='text-success text-xl mx-2' /> },
   ];
-  if (!isPaid) {
-    actions.push({ action: 'mark_paid', label: 'Mark as Paid', icon: <MdPayment className='text-success text-xl mx-2' /> });
-    if (mpesa) {
-      actions.push({ action: 'mpesa', label: 'M-Pesa Prompt', icon: <MdPhoneIphone className='text-success text-xl mx-2' /> });
-    }
+  if (!isPaid && mpesa) {
+    actions.push({ action: 'mpesa', label: 'M-Pesa Prompt', icon: <MdPhoneIphone className='text-success text-xl mx-2' /> });
   }
   return actions;
 };
+
+const formatKes = (value) =>
+  (parseFloat(value) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const InvoicesPage = () => {
   const dispatch = useDispatch();
@@ -146,21 +151,6 @@ const InvoicesPage = () => {
     }
   };
 
-  const handleMarkAsPaid = async (data) => {
-    try {
-      if (data.status === 'paid') {
-        toast.info('Already paid');
-        return;
-      }
-      await updateInvoices(auth, data.id, { status: 'paid' });
-      toast.success('Invoice marked as paid');
-      // Refresh respecting current status filter
-      dispatch(getAllInvoices(auth, processFilter, selectedSearchFilter, statusFilter));
-    } catch (e) {
-      toast.error('Failed to update invoice');
-    }
-  };
-
   const handlePrintReceipt = async (receiptId) => {
     try {
       const resp = await fetch(`/api/billing/payment-receipt?id=${receiptId}`, {
@@ -190,8 +180,6 @@ const InvoicesPage = () => {
       setOpen(true);
     } else if (menu.action === 'print') {
       handlePrint(data);
-    } else if (menu.action === 'mark_paid') {
-      handleMarkAsPaid(data);
     } else if (menu.action === 'mpesa') {
       setMpesaInvoice(data);
     }
@@ -210,14 +198,7 @@ const InvoicesPage = () => {
     );
   };
 
-  const statusFunc = ({ data }) => {
-    const isPaid = data.status === 'paid';
-    return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${isPaid ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-        {isPaid ? 'Paid' : 'Pending'}
-      </span>
-    );
-  };
+  const statusFunc = ({ data }) => <InvoiceStatusBadge status={data.status} />;
 
   const receiptFunc = ({ data }) => {
     // Check if invoice has payment receipts
@@ -363,6 +344,8 @@ const InvoicesPage = () => {
         <Column dataField='invoice_date' caption='Date' />
         <Column dataField='patient_name' caption='Patient' />
         <Column dataField='invoice_amount' caption='Amount' />
+        <Column dataField='amount_paid' caption='Paid' cellRender={({ data }) => formatKes(data.amount_paid)} />
+        <Column dataField='balance' caption='Balance' cellRender={({ data }) => formatKes(data.balance)} />
         <Column dataField='status' caption='Status' cellRender={statusFunc} />
         <Column caption='Receipt Number' cellRender={receiptFunc} width={150} />
         <Column dataField='' caption='' cellRender={actionsFunc} />

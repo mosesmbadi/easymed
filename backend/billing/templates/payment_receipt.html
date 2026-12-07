@@ -324,6 +324,12 @@
           <td class="label">Total Amount Paid:</td>
           <td class="amount">{{ receipt.total_amount|money }}</td>
         </tr>
+        {% if unallocated_amount %}
+        <tr>
+          <td class="label">Held as credit on account:</td>
+          <td class="amount">{{ unallocated_amount|money }}</td>
+        </tr>
+        {% endif %}
       </tbody>
     </table>
   </div>

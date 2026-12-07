@@ -11,7 +11,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import DecimalField, Q, Sum, Value
+from django.db.models.functions import Coalesce
 
 from .models import CreditNote, CreditNoteLine, Invoice, InvoiceItem
 from .services import reverse_stock_for_invoice_item
@@ -33,18 +34,47 @@ def _payer_paid(line):
         total=Sum('amount_applied'))['total'] or Decimal('0')
 
 
-def settle_if_nothing_owed(invoice):
-    """Close the invoice once every line is billed and nothing is left to collect."""
-    lines = list(invoice.invoice_items.all())
-    if not lines or any(line.status != 'billed' for line in lines):
-        return False
+def invoice_payment_status(invoice):
+    """
+    'paid' once every line is billed and both shares of each are covered by
+    receipts (the patient's by the patient's payments, the payer's by the
+    payer's); 'partial' when something has been paid but not all of it;
+    'pending' when nothing has. One query, whatever the size of the invoice.
+    """
+    zero = Value(Decimal('0'), output_field=DecimalField(max_digits=12, decimal_places=2))
+    lines = invoice.invoice_items.annotate(
+        patient_paid=Coalesce(Sum('allocations__amount_applied',
+                                  filter=Q(allocations__receipt__insurance__isnull=True)), zero),
+        payer_paid=Coalesce(Sum('allocations__amount_applied',
+                                filter=Q(allocations__receipt__insurance__isnull=False)), zero),
+    )
+    seen, settled, any_paid = False, True, False
     for line in lines:
-        if (line.patient_amount or 0) > _patient_paid(line) or line.insurer_amount > _payer_paid(line):
-            return False
-    if invoice.status != 'paid':
-        invoice.status = 'paid'
+        seen = True
+        if line.patient_paid or line.payer_paid:
+            any_paid = True
+        if line.status != 'billed' or (line.patient_amount or 0) > line.patient_paid \
+                or line.insurer_amount > line.payer_paid:
+            settled = False
+    if seen and settled:
+        return 'paid'
+    return 'partial' if any_paid else 'pending'
+
+
+def refresh_invoice_status(invoice):
+    """
+    The only place an invoice's status is decided. It moves every way, so a
+    line added or repriced after payment puts the invoice back on the unpaid
+    list.
+
+    Saved through the model, not with a queryset update, so that turning paid
+    still queues the invoice for eTIMS.
+    """
+    status = invoice_payment_status(invoice)
+    if invoice.status != status:
+        invoice.status = status
         invoice.save(update_fields=['status', 'invoice_updated_at'])
-    return True
+    return status == 'paid'
 
 
 @transaction.atomic
@@ -93,7 +123,7 @@ def apply_invoice_discount(invoice, amount):
         raise AdjustmentError(' '.join(exc.messages))
 
     invoice.refresh_from_db()
-    settle_if_nothing_owed(invoice)
+    refresh_invoice_status(invoice)
     return invoice
 
 
@@ -178,7 +208,7 @@ def issue_credit_note(*, invoice, reason, lines=None, restock=True, issued_by=No
     note.save(update_fields=['total_amount', 'refund_due'])
 
     invoice.refresh_from_db()
-    settle_if_nothing_owed(invoice)
+    refresh_invoice_status(invoice)
     return note
 
 

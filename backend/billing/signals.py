@@ -5,11 +5,11 @@ from django.dispatch import receiver
 from django.core.exceptions import ValidationError
 from django.db.models import Sum
 
-from .adjustments import settle_if_nothing_owed
+from .adjustments import refresh_invoice_status
 from .services import check_stock_available, post_stock_for_invoice_item
 from .utils import update_service_billed_status
 from inventory.services.stock import InsufficientStock, StockError
-from .models import Invoice, InvoiceItem, InvoicePayment
+from .models import Invoice, InvoiceItem
 from . import etims
 
 logger = logging.getLogger(__name__)
@@ -130,22 +130,23 @@ def post_stock_after_billing(sender, instance, created, **kwargs):
 
 
 @receiver(post_save, sender=InvoiceItem)
-def keep_invoice_status_true(sender, instance, created, **kwargs):
+@receiver(post_delete, sender=InvoiceItem)
+def keep_invoice_status_true(sender, instance, **kwargs):
     """
-    A line can leave nothing to pay, or put something new to pay on an invoice
-    already closed.
+    Any change to a line can change whether the invoice is settled.
 
-    Nothing else settles a zero-value invoice, since no payment will ever come
-    in to do it, and it would sit on the cashier's unpaid list forever. And a
-    re-test added to a settled invoice has to bring it back onto that list, or
-    its line can never be billed.
+    A zero-value invoice has to close itself, since no payment will ever come
+    in to do it. A re-test added to a settled invoice, or a line repriced after
+    payment, has to put it back on the unpaid list.
+
+    Not while the invoice itself is being deleted: settling it half-way through
+    would queue a sale for eTIMS that is about to disappear.
     """
-    invoice = instance.invoice
-    if created and instance.status == 'pending' and invoice.status == 'paid':
-        invoice.status = 'pending'
-        invoice.save(update_fields=['status', 'invoice_updated_at'])
-    elif instance.status == 'billed' and not instance.patient_amount and not instance.insurer_amount:
-        settle_if_nothing_owed(invoice)
+    origin = kwargs.get('origin')
+    if isinstance(origin, Invoice) or getattr(origin, 'model', None) is Invoice:
+        return
+    if instance.invoice_id:
+        refresh_invoice_status(instance.invoice)
 
 
 # `calculate_actual_total` used to live here, as a pre_save that recomputed
@@ -155,14 +156,6 @@ def keep_invoice_status_true(sender, instance, created, **kwargs):
 # the insurer price less the co-pay and the hospital under-charged insurers by
 # exactly what the patient had already contributed. Pricing now has a single
 # writer, `InvoiceItem.get_pricing_for_item`, and nothing here touches money.
-
-
-# update Invoice.cash_paid when InvoicePayment is saved
-@receiver(post_save, sender=InvoicePayment)
-def update_invoice_cash_paid(sender, instance, created, **kwargs):
-    if created:
-        instance.invoice.cash_paid += instance.payment_amount
-        instance.invoice.save()
 
 
 @receiver(post_save, sender=Invoice)

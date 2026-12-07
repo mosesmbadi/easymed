@@ -5,11 +5,9 @@ import dynamic from "next/dynamic";
 import { Column, Paging, Pager, Scrolling } from "devextreme-react/data-grid";
 import { Button, Grid } from "@mui/material";
 import { MdLocalPrintshop } from 'react-icons/md'
-import { MdPayment } from 'react-icons/md'
 
 import { getAllInvoices } from '@/redux/features/billing';
 import { downloadPDF } from '@/redux/service/pdfs';
-import { updateInvoices } from '@/redux/service/billing';
 import { useAuth } from '@/assets/hooks/use-auth';
 import CmtDropdownMenu from '@/assets/DropdownMenu';
 import { LuMoreHorizontal } from 'react-icons/lu';
@@ -20,6 +18,7 @@ import DayTotalsPerPayMode from '@/components/dashboard/billing/DayTotalsPerPayM
 import { getAllPatients } from '@/redux/features/patients';
 import ViewInvoiceItems from '@/components/dashboard/billing/ViewInvoiceItemsModal';
 import SearchOnlyFilter from '@/components/common/process/SearchOnly';
+import InvoiceStatusBadge from '@/components/dashboard/billing/InvoiceStatusBadge';
 
 const DataGrid = dynamic(() => import("devextreme-react/data-grid"), {
     ssr: false,
@@ -27,7 +26,8 @@ const DataGrid = dynamic(() => import("devextreme-react/data-grid"), {
 
 const allowedPageSizes = [5, 10, 'all'];
 
-const getActions = (isPaid = false) => {
+// No "Mark as Paid": an invoice turns paid only when receipts cover it.
+const getActions = () => {
     let actions = [
         {
             action: "print",
@@ -40,15 +40,6 @@ const getActions = (isPaid = false) => {
             icon: <CiMoneyCheck1 className="text-success text-xl mx-2" />,
         },
     ];
-
-    // Only add "Mark as Paid" for pending invoices
-    if (!isPaid) {
-        actions.push({
-            action: "mark_paid",
-            label: "Mark as Paid",
-            icon: <MdPayment className="text-success text-xl mx-2" />,
-        });
-    }
 
     return actions;
 };
@@ -102,43 +93,18 @@ const BilledDataGrid = () => {
         
     };
 
-    const handleMarkAsPaid = async (data) => {
-        try {
-            if (data.status === 'paid') {
-                toast.info("Invoice is already marked as paid");
-                return;
-            }
-
-            const payload = {
-                status: 'paid'
-            };
-
-            await updateInvoices(auth, data.id, payload);
-            toast.success("Invoice marked as paid successfully");
-            
-            // Refresh the invoices list
-            dispatch(getAllInvoices(auth, processFilter, selectedSearchFilter));
-        } catch (error) {
-            console.log(error);
-            toast.error("Failed to mark invoice as paid");
-        }
-    };
-
     const onMenuClick = async (menu, data) => {
         if (menu.action === "invoice_items") {
           setSelectedRowData(data);
           setOpen(true);
         } else if (menu.action === "print"){
           handlePrint(data);
-        } else if (menu.action === "mark_paid") {
-          handleMarkAsPaid(data);
         }
       };
     
       const actionsFunc = ({ data }) => {
-        const isPaid = data.status === 'paid';
-        const userActions = getActions(isPaid);
-        
+        const userActions = getActions();
+
         return (
             <CmtDropdownMenu
               sx={{ cursor: "pointer" }}
@@ -151,18 +117,7 @@ const BilledDataGrid = () => {
         );
       };
 
-      const statusFunc = ({ data }) => {
-        const isPaid = data.status === 'paid';
-        return (
-            <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                isPaid 
-                    ? 'bg-green-100 text-green-800' 
-                    : 'bg-yellow-100 text-yellow-800'
-            }`}>
-                {isPaid ? 'Paid' : 'Pending'}
-            </span>
-        );
-      };
+      const statusFunc = ({ data }) => <InvoiceStatusBadge status={data.status} />;
 
       const getTransactionPerDayForAPaymentMethod = async (payment_method) => {
         console.log("Payment method is", payment_method)

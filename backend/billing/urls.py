@@ -18,7 +18,6 @@ from .views import (
     InvoiceItemsByInvoiceId,
     InvoiceItemsByInsuranceCompany,
     PaymentBreakdownView,
-    InvoicePaymentViewset,
     MainAccountViewSet,
     SubAccountViewSet,
     AccountingSummaryView,
@@ -36,7 +35,6 @@ router.register(r'invoice-items', InvoiceItemViewset)
 router.register(r'credit-notes', CreditNoteViewSet)
 router.register(r'payment-modes', PaymentModeViewset)
 router.register(r'payment-receipts', PaymentReceiptViewset)
-router.register(r'invoice-payments', InvoicePaymentViewset)
 router.register(r'main-accounts', MainAccountViewSet)
 router.register(r'sub-accounts', SubAccountViewSet)
 router.register(r'account-transfers', AccountTransferViewSet)

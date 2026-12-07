@@ -68,7 +68,7 @@ Helper properties: `sale_price`, `insurer_amount`, `is_priced`, `price_source`.
 
 | Model | Purpose |
 | --- | --- |
-| `InvoicePayment` | Simple payment against an invoice; on create adds to `invoice.cash_paid` |
+| `InvoicePayment` | Retired: no endpoint writes it. Kept only for the table and admin page |
 | `PaymentReceipt` | One payment event from a patient or insurer: `total_amount`, `reference_number`, `payment_date`, `payment_mode`, `sub_account` |
 | `PaymentAllocation` | Part of a receipt applied to one `InvoiceItem` (`amount_applied`) |
 
@@ -149,9 +149,42 @@ Creates one `PaymentReceipt` and applies the amount to the selected invoices'
 lines, oldest first (`item_created_at`). For a patient payment the outstanding
 amount per line is its `patient_amount`; for an insurer it is `actual_total` on
 that insurer's lines; prior allocations by the same payer are subtracted.
-Patient payments also bump `cash_paid`; if nothing on the lines is allocatable,
-a patient payment falls back to the invoice's `total_cash − cash_paid`. Invoice
-`status` is then recomputed from total allocations.
+Patient payments also bump `cash_paid`.
+
+Money is never turned away: it has been received. Whatever the selected
+invoices don't owe that payer (an overpayment, a deposit, cash taken from a
+patient against lines billed to an insurer) stays on the receipt as
+**unallocated credit**: `PaymentReceipt.unallocated_amount`, which is
+`total_amount` less its allocations. It is shown, never applied silently:
+
+- `GET payment-receipts/?unallocated=true` lists receipts still holding credit;
+  each receipt returns `allocated_amount` and `unallocated_amount`, and the
+  printed receipt shows the amount held on account.
+- `POST payment-receipts/<id>/apply/ {"invoice_ids": [...]}`
+  (`payments.apply_receipt_credit`) puts the credit on that payer's invoices,
+  oldest line first, the same way a payment does.
+- The till warns the cashier when part of a payment became credit.
+
+Deleting a paid line deletes its allocations, so that money goes back to being
+credit on its receipt.
+
+## Invoice status
+
+`adjustments.refresh_invoice_status()` is the only thing that sets
+`Invoice.status`. An invoice is `paid` when it has lines, every line is billed,
+and on each line the patient's payments cover `patient_amount` and the payer's
+cover `insurer_amount`; `partial` (Partially paid) when something has been paid
+on it but not all; `pending` (Unpaid) when nothing has. Filtering invoices on
+`status=pending` also returns `partial`, since both are still owed. It runs after every payment,
+discount and credit note, and on every line save or delete, so it moves both
+ways: a line added or repriced after payment reopens the invoice. A
+zero-value invoice closes by itself.
+
+`status` is read-only on the API, and there is no "Mark as Paid". To close an
+invoice nobody will pay, issue a discount or a credit note. The invoice list
+returns `amount_paid`, `balance` (each line's net value less what is
+receipted against it, unbilled lines included) and `patient_balance` (the
+patient's own share still unpaid).
 
 ## Credit accounts and statements
 
@@ -232,7 +265,6 @@ Router resources:
 | `invoice-items/` | `InvoiceItemViewset` | same; `PATCH` is how a line is billed |
 | `payment-modes/` | `PaymentModeViewset` | default |
 | `payment-receipts/` | `PaymentReceiptViewset` (read-only) | default |
-| `invoice-payments/` | `InvoicePaymentViewset` | default |
 | `main-accounts/`, `sub-accounts/` | account CRUD | default |
 | `account-transfers/` | `AccountTransferViewSet`: list, retrieve, create; `?from_account=`, `?to_account=`, `?transfer_date__gte=`, `?transfer_date__lte=` | read: doctor, nurse, labtech or receptionist; create: admin |
 | `account-transfers/<id>/reverse/` | `POST` sends the money back | admin |
@@ -269,15 +301,13 @@ the internet.
 
 ## Known issues
 
-- `update_invoice_cash_paid` adds to `cash_paid` on create but nothing subtracts
-  on update/delete, so editing or deleting an `InvoicePayment` leaves
-  `cash_paid` wrong.
 - `Invoice.__str__` dereferences `self.patient.first_name`; it raises when the
   patient was deleted (`SET_NULL`).
-- `PaymentModeViewset`, account viewsets and `InvoicePaymentViewset` use only
-  the default `IsAuthenticated` — any signed-in user, including a `patient`
-  role, can create payment modes or payments.
+- `PaymentModeViewset` and the account viewsets use only the default
+  `IsAuthenticated` — any signed-in user, including a `patient` role, can
+  create payment modes or accounts.
 - `AccountingSummaryView` excludes pharmacists.
 - `AllocatePaymentView` resolves the sub-account's payment mode but never stores
-  it on the `PaymentReceipt` (`payment_mode` stays null), and does the
-  allocation arithmetic in `float` rather than `Decimal`.
+  it on the `PaymentReceipt` (`payment_mode` stays null).
+- There is no refund flow for unallocated credit yet: it can be applied to an
+  invoice, but paying it back out is not recorded.

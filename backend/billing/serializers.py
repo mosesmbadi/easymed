@@ -6,7 +6,7 @@ from authperms.permissions import IsSystemsAdminUser
 from .models import (
     CreditNote, CreditNoteLine,
     Invoice, InvoiceItem,
-    PaymentMode, InvoicePayment,
+    PaymentMode,
     PaymentReceipt, PaymentAllocation,
     AccountTransfer, MainAccount, SubAccount, MpesaPaymentRequest,
 )
@@ -105,6 +105,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     line_discount = serializers.SerializerMethodField()
     invoice_discount = serializers.SerializerMethodField()
     credited_amount = serializers.SerializerMethodField()
+    amount_paid = serializers.SerializerMethodField()
+    balance = serializers.SerializerMethodField()
+    patient_balance = serializers.SerializerMethodField()
 
     # Summed from the lines `with_invoice_relations()` prefetches, so a list of
     # invoices costs no query per invoice.
@@ -116,6 +119,29 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
     def get_credited_amount(self, obj):
         return sum((line.credited_amount for line in obj.invoice_items.all()), 0)
+
+    def get_amount_paid(self, obj):
+        """Everything receipted against the invoice's lines, by any payer."""
+        return sum((allocation.amount_applied
+                    for line in obj.invoice_items.all()
+                    for allocation in line.allocations.all()), Decimal('0'))
+
+    def get_balance(self, obj):
+        """
+        What is still to be collected, from anyone: each line's value after
+        discounts and credit notes, less what has been receipted against it.
+        Unbilled lines count, since they keep the invoice open too.
+        """
+        return sum((max(Decimal('0'), line.net_amount - sum(
+                        (allocation.amount_applied for allocation in line.allocations.all()), Decimal('0')))
+                    for line in obj.invoice_items.all()), Decimal('0'))
+
+    def get_patient_balance(self, obj):
+        """The patient's own share still unpaid: cash lines in full, co-pays on insured ones."""
+        return sum((max(Decimal('0'), (line.patient_amount or Decimal('0')) - sum(
+                        (a.amount_applied for a in line.allocations.all() if a.receipt.insurance_id is None),
+                        Decimal('0')))
+                    for line in obj.invoice_items.all()), Decimal('0'))
 
     def get_patient_name(self, obj):
         return obj.patient.first_name if obj.patient else None
@@ -144,8 +170,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
                 'invoice_items', 'cash_paid', 'total_cash', 'patient_name', 'patient_full_name',
                 'invoice_amount', 'status', 'invoice_description',
                 'invoice_file', 'invoice_created_at', 'invoice_updated_at', 'payment_receipts',
-                'line_discount', 'invoice_discount', 'credited_amount']
-        read_only_fields = ['invoice_number']
+                'line_discount', 'invoice_discount', 'credited_amount', 'amount_paid', 'balance',
+                'patient_balance']
+        # Paid or pending is the server's to decide, from the receipts against
+        # the lines (billing.adjustments.refresh_invoice_status). A client that
+        # could set it could close an invoice nobody paid, and send it to KRA
+        # as a sale.
+        read_only_fields = ['invoice_number', 'status']
 
 
 class InvoiceDiscountSerializer(serializers.Serializer):
@@ -214,11 +245,6 @@ class PaymentModeSerializer(serializers.ModelSerializer):
         return obj.insurance.account_type if obj.insurance else None
 
 
-class InvoicePaymentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = InvoicePayment
-        fields = ['invoice', 'payment_mode', 'payment_amount', 'payment_date', 'reference_number']
-
 
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     invoice_id = serializers.IntegerField(source='invoice_item.invoice.id', read_only=True)
@@ -237,13 +263,17 @@ class PaymentReceiptSerializer(serializers.ModelSerializer):
     sub_account_name = serializers.SerializerMethodField()
     invoice_numbers = serializers.SerializerMethodField()
     invoice_ids = serializers.SerializerMethodField()
+    # Money on the receipt that sits on no invoice yet: the customer's credit.
+    allocated_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    unallocated_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
     class Meta:
         model = PaymentReceipt
         fields = ['id', 'patient', 'patient_name', 'insurance', 'insurance_name', 
                   'sub_account', 'sub_account_name', 'payment_mode', 'payment_mode_name',
                   'invoice_numbers', 'invoice_ids',
-                  'total_amount', 'reference_number', 'payment_date', 
+                  'total_amount', 'allocated_amount', 'unallocated_amount',
+                  'reference_number', 'payment_date',
                   'created_at', 'allocations']
 
     def get_payment_mode_name(self, obj):
@@ -312,6 +342,10 @@ class AllocatePaymentRequestSerializer(serializers.Serializer):
             )
         
         return data
+
+
+class ApplyReceiptCreditSerializer(serializers.Serializer):
+    invoice_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
 
 
 class SubAccountSerializer(serializers.ModelSerializer):

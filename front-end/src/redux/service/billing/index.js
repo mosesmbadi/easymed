@@ -119,19 +119,6 @@ export const billingInvoices = (auth,payload) =>{
     })
 }
 
-export const payInvoices = (auth, payload) =>{
-    const axiosInstance = UseAxios(auth);
-    return new Promise((resolve,reject) =>{
-        axiosInstance.post(`${APP_API_URL.PAY_INVOICES}`, payload)
-            .then((res) =>{
-                resolve(res.data)
-            })
-            .catch((err) =>{
-                reject(apiErrorMessage(err))
-            })
-    })
-}
-
 export const allocatePayment = (auth, payload) =>{
     const axiosInstance = UseAxios(auth);
     return new Promise((resolve,reject) =>{
@@ -314,10 +301,24 @@ export const fetchPaymentModes = (auth) =>{
     })
 }
 
-export const fetchPaymentReceipts = (auth) =>{
+export const fetchPaymentReceipts = (auth, params = {}) =>{
     const axiosInstance = UseAxios(auth);
     return new Promise((resolve,reject) =>{
-        axiosInstance.get(`/api/billing/payment-receipts/`)
+        axiosInstance.get(`/api/billing/payment-receipts/`, { params })
+            .then((res) =>{
+                resolve(res.data)
+            })
+            .catch((err) =>{
+                reject(apiErrorMessage(err))
+            })
+    })
+}
+
+// Put a receipt's unallocated credit on some of the payer's invoices.
+export const applyReceiptCredit = (auth, receiptId, invoiceIds) =>{
+    const axiosInstance = UseAxios(auth);
+    return new Promise((resolve,reject) =>{
+        axiosInstance.post(`/api/billing/payment-receipt-apply`, { id: receiptId, invoice_ids: invoiceIds })
             .then((res) =>{
                 resolve(res.data)
             })

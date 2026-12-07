@@ -7,6 +7,8 @@ import {
   Button,
   CircularProgress,
   Chip,
+  FormControlLabel,
+  Switch,
 } from '@mui/material';
 import {
   DataGrid,
@@ -22,18 +24,22 @@ import { useAuth } from '@/assets/hooks/use-auth';
 import { fetchPaymentReceipts } from '@/redux/service/billing';
 import { toast } from 'react-toastify';
 import { formatMoney } from '@/functions/money';
+import ApplyCreditModal from './ApplyCreditModal';
 
 const PaymentReceiptsList = () => {
   const auth = useAuth();
   const [receipts, setReceipts] = useState([]);
   const [loading, setLoading] = useState(false);
+  // Receipts holding money that is on no invoice yet: the customers' credit.
+  const [creditOnly, setCreditOnly] = useState(false);
+  const [applying, setApplying] = useState(null);
 
   const loadReceipts = async () => {
     if (!auth) return;
     
     setLoading(true);
     try {
-      const data = await fetchPaymentReceipts(auth);
+      const data = await fetchPaymentReceipts(auth, creditOnly ? { unallocated: 'true' } : {});
       setReceipts(data);
     } catch (error) {
       toast.error('Failed to load payment receipts');
@@ -45,7 +51,9 @@ const PaymentReceiptsList = () => {
 
   useEffect(() => {
     loadReceipts();
-  }, [auth]);
+  }, [auth, creditOnly]);
+
+  const totalCredit = receipts.reduce((sum, r) => sum + (parseFloat(r.unallocated_amount) || 0), 0);
 
   const handlePrintReceipt = async (receiptId) => {
     try {
@@ -71,17 +79,37 @@ const PaymentReceiptsList = () => {
   };
 
   const renderPrintButton = (cellData) => {
+    const hasCredit = parseFloat(cellData.data.unallocated_amount) > 0;
     return (
-      <Button
-        variant="outlined"
-        size="small"
-        startIcon={<PrintIcon />}
-        onClick={() => handlePrintReceipt(cellData.data.id)}
-        sx={{ textTransform: 'none' }}
-      >
-        Print
-      </Button>
+      <Box display="flex" gap={1} justifyContent="center">
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<PrintIcon />}
+          onClick={() => handlePrintReceipt(cellData.data.id)}
+          sx={{ textTransform: 'none' }}
+        >
+          Print
+        </Button>
+        {hasCredit && (
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => setApplying(cellData.data)}
+            sx={{ textTransform: 'none' }}
+          >
+            Apply credit
+          </Button>
+        )}
+      </Box>
     );
+  };
+
+  const renderUnallocated = (cellData) => {
+    const value = parseFloat(cellData.value) || 0;
+    return value > 0
+      ? <span style={{ color: '#b45309', fontWeight: 600 }}>{formatMoney(value)}</span>
+      : formatMoney(0);
   };
 
   const renderCustomerName = (cellData) => {
@@ -140,6 +168,13 @@ const PaymentReceiptsList = () => {
           <Typography variant="h6" component="h2">
             Payment Receipts
           </Typography>
+          <Box display="flex" alignItems="center" gap={2}>
+          <FormControlLabel
+            control={<Switch checked={creditOnly} onChange={(e) => setCreditOnly(e.target.checked)} />}
+            label={creditOnly
+              ? `Unallocated credit only (${formatMoney(totalCredit)})`
+              : 'Unallocated credit only'}
+          />
           <Button
             variant="outlined"
             size="small"
@@ -150,6 +185,7 @@ const PaymentReceiptsList = () => {
           >
             Refresh
           </Button>
+          </Box>
         </Box>
 
         <DataGrid
@@ -202,6 +238,14 @@ const PaymentReceiptsList = () => {
           />
 
           <Column
+            dataField="unallocated_amount"
+            caption="Unallocated"
+            cellRender={renderUnallocated}
+            width={130}
+            alignment="right"
+          />
+
+          <Column
             dataField="reference_number"
             caption="Reference"
             width={150}
@@ -218,12 +262,19 @@ const PaymentReceiptsList = () => {
           <Column
             caption="Actions"
             cellRender={renderPrintButton}
-            width={120}
+            width={230}
             alignment="center"
             allowFiltering={false}
             allowSorting={false}
           />
         </DataGrid>
+        {applying && (
+          <ApplyCreditModal
+            receipt={applying}
+            onClose={() => setApplying(null)}
+            onApplied={() => { setApplying(null); loadReceipts(); }}
+          />
+        )}
       </CardContent>
     </Card>
   );

@@ -55,7 +55,19 @@ const InvoicePayModal = () => {
     try {
       setLoading(true);
       const receipt = await allocatePayment(auth, payload);
-      toast.success('Payment allocated successfully');
+      // Money the selected invoices didn't owe is kept, as the customer's
+      // credit, rather than turned away. Say so: the cashier may need to give
+      // change, or apply it from Payment Receipts.
+      const credit = parseFloat(receipt?.unallocated_amount || 0);
+      if (credit > 0) {
+        window.alert(
+          `Payment received. ${credit.toLocaleString(undefined, { minimumFractionDigits: 2 })} of it is more than `
+          + 'the selected invoices owe, and is held as credit on the account. '
+          + 'Apply it to an invoice or refund it from Payment Receipts.'
+        );
+      } else {
+        toast.success('Payment allocated successfully');
+      }
       
       // Download receipt
       if (receipt?.id) {

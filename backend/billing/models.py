@@ -70,8 +70,12 @@ class PaymentMode(models.Model):
 
 
 class Invoice(models.Model):
+    # Set only by billing.adjustments.refresh_invoice_status, from the receipts
+    # allocated to the lines. 'pending' is the unpaid state; filtering on it
+    # also returns 'partial', since a part-paid invoice is still owed.
     STATUS_CHOICES = (
-        ('pending', 'Pending'),
+        ('pending', 'Unpaid'),
+        ('partial', 'Partially paid'),
         ('paid', 'Paid'),
     )
     patient = models.ForeignKey('patient.Patient', on_delete=models.PROTECT, null=True)
@@ -186,6 +190,10 @@ class Invoice(models.Model):
 
 
 class InvoicePayment(models.Model):
+    # Retired: it booked money against an invoice without a receipt, and
+    # nothing writes it any more. Every payment goes through
+    # billing.payments.allocate_payment. Kept only so the table and the admin
+    # page don't disappear with whatever is in them.
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE)
     payment_mode = models.ForeignKey(PaymentMode, on_delete=models.PROTECT, null=True)
     payment_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
@@ -560,6 +568,20 @@ class PaymentReceipt(models.Model):
     def __str__(self):
         customer = self.patient or self.insurance or "Unknown"
         return f"Receipt #{self.id} - {customer} - {self.total_amount}"
+
+    @property
+    def allocated_amount(self):
+        """What of this receipt sits on invoice lines. Reads prefetched allocations when there are any."""
+        return sum((a.amount_applied for a in self.allocations.all()), Decimal('0'))
+
+    @property
+    def unallocated_amount(self):
+        """
+        Money received but not yet on any invoice: an overpayment, a deposit, or
+        a payment against lines this payer doesn't owe. It is the customer's
+        credit until it is applied to an invoice or refunded.
+        """
+        return max(Decimal('0'), (self.total_amount or Decimal('0')) - self.allocated_amount)
 
 
 class PaymentAllocation(models.Model):

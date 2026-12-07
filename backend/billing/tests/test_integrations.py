@@ -224,3 +224,35 @@ def test_a_bad_number_is_refused_before_safaricom_is_asked(cashier, invoice, saf
 
     assert response.status_code == 400
     assert safaricom == []
+
+
+@pytest.mark.django_db
+@override_settings(**MPESA_ON)
+def test_an_mpesa_payment_above_the_bill_is_booked_with_the_rest_as_credit(
+        cashier, invoice, mpesa_account, safaricom):
+    """The customer has already paid: refusing it would leave real money unbooked."""
+    cashier.post('/billing/mpesa/stk-push/', {'invoice_id': invoice.id, 'phone': '0712345678'}, format='json')
+
+    APIClient().post('/billing/mpesa/callback/s3cret/', callback(amount=250), format='json')
+
+    push = MpesaPaymentRequest.objects.get()
+    assert push.status == MpesaPaymentRequest.Status.PAID
+    assert push.receipt.total_amount == Decimal('250.00')
+    assert push.receipt.unallocated_amount == Decimal('50.00')
+    invoice.refresh_from_db()
+    assert invoice.status == 'paid'
+
+
+@pytest.mark.django_db
+@override_settings(**ETIMS_ON)
+def test_a_part_paid_invoice_is_not_sent_to_etims(invoice, mpesa_account, django_capture_on_commit_callbacks):
+    """Only a completed sale goes to KRA."""
+    Company.objects.create(name='EaSyMed', kra_pin='P051234567X')
+
+    with django_capture_on_commit_callbacks(execute=True):
+        allocate_payment(patient_id=invoice.patient_id, invoice_ids=[invoice.id],
+                         sub_account=mpesa_account.id, amount=Decimal('50.00'), reference_number='CASH-1')
+
+    invoice.refresh_from_db()
+    assert invoice.status == 'partial'
+    assert not EtimsSubmission.objects.exists()

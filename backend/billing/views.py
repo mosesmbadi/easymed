@@ -13,7 +13,8 @@ from django.conf import settings
 from easymed.pdf import HTML
 from rest_framework import serializers
 from rest_framework.response import Response
-from django.db.models import F, ProtectedError, Sum, Q
+from django.db.models import DecimalField, F, ProtectedError, Sum, Q, Value
+from django.db.models.functions import Coalesce
 from django.db import transaction
 from django.utils import timezone
 from decimal import Decimal
@@ -21,10 +22,10 @@ from rest_framework.decorators import action
 from rest_framework.views import APIView
 from django_filters.rest_framework import DjangoFilterBackend
 
-from billing.filters import InvoiceFilterSearch, InvoiceFilter
-from .models import AccountTransfer, CreditNote, InvoiceItem, Invoice, InvoicePayment, PaymentReceipt, PaymentAllocation
+from billing.filters import InvoiceFilterSearch, InvoiceFilter, filter_invoice_status
+from .models import AccountTransfer, CreditNote, InvoiceItem, Invoice, PaymentReceipt, PaymentAllocation
 from .adjustments import AdjustmentError, apply_invoice_discount, issue_credit_note
-from .payments import PaymentAllocationError, allocate_payment
+from .payments import PaymentAllocationError, allocate_payment, apply_receipt_credit
 from .transfers import TransferError, make_transfer, reverse_transfer
 from company.models import Company
 from inventory.models import InsuranceItemSalePrice
@@ -38,8 +39,8 @@ from authperms.permissions import (
 from .serializers import (
     CreditNoteSerializer, InvoiceDiscountSerializer, IssueCreditNoteSerializer,
     InvoiceItemSerializer, InvoiceSerializer,
-    PaymentModeSerializer, InvoicePaymentSerializer,
-    PaymentReceiptSerializer, AllocatePaymentRequestSerializer,
+    PaymentModeSerializer,
+    PaymentReceiptSerializer, AllocatePaymentRequestSerializer, ApplyReceiptCreditSerializer,
     MainAccountSerializer, SubAccountSerializer,
     AccountTransferSerializer, MakeAccountTransferSerializer,
     )
@@ -73,7 +74,7 @@ def with_invoice_relations(queryset):
         'invoice_items__item',
         'invoice_items__payment_mode__insurance',
         'invoice_items__source_tag',
-        'invoice_items__allocations',
+        'invoice_items__allocations__receipt',
     )
 
 
@@ -158,7 +159,7 @@ class InvoicesByPatientId(generics.ListAPIView):
 
         status_filter = self.request.query_params.get('status')
         if status_filter:
-            queryset = queryset.filter(status=status_filter)
+            queryset = filter_invoice_status(queryset, status_filter)
 
         return queryset.order_by('-invoice_created_at')
 
@@ -254,23 +255,6 @@ class InvoiceItemsByInvoiceId(generics.ListAPIView):
         return InvoiceItem.objects.filter(invoice_id=invoice_id)
 
 
-class InvoicePaymentViewset(viewsets.ModelViewSet):
-    queryset = InvoicePayment.objects.all()
-    serializer_class = InvoicePaymentSerializer
-
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        # Update invoice cash_paid and potentially status
-        invoice = instance.invoice
-        # Cash portion paid increments cash_paid
-        invoice.cash_paid = (invoice.cash_paid or Decimal('0')) + (instance.payment_amount or Decimal('0'))
-
-        invoice_total = invoice.invoice_amount or Decimal('0')
-        invoice.status = 'paid' if invoice.cash_paid >= invoice_total else 'pending'
-
-        invoice.save(update_fields=['cash_paid', 'status', 'invoice_updated_at'])
-
-
 class PaymentModeViewset(viewsets.ModelViewSet):
         queryset = PaymentMode.objects.all()
         serializer_class = PaymentModeSerializer
@@ -351,6 +335,27 @@ class PaymentReceiptViewset(viewsets.ReadOnlyModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['patient', 'insurance', 'payment_date']
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # ?unallocated=true: receipts still holding money that is on no invoice.
+        if self.request.query_params.get('unallocated') in ('1', 'true', 'yes'):
+            zero = Value(Decimal('0'), output_field=DecimalField(max_digits=12, decimal_places=2))
+            queryset = queryset.annotate(
+                placed=Coalesce(Sum('allocations__amount_applied'), zero),
+            ).filter(total_amount__gt=F('placed'))
+        return queryset
+
+    @action(detail=True, methods=['post'], url_path='apply')
+    def apply(self, request, pk=None):
+        """Put this receipt's unallocated credit on the payer's invoices."""
+        serializer = ApplyReceiptCreditSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            apply_receipt_credit(receipt_id=pk, invoice_ids=serializer.validated_data['invoice_ids'])
+        except PaymentAllocationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PaymentReceiptSerializer(self.get_queryset().get(pk=pk)).data)
+
 
 class PaymentBreakdownView(APIView):
     """
@@ -371,7 +376,7 @@ class PaymentBreakdownView(APIView):
                 total=Sum('item_amount')
             )['total'] or 0
 
-            total_pending = invoice_items.filter(invoice__status='pending').aggregate(
+            total_pending = invoice_items.filter(invoice__status__in=['pending', 'partial']).aggregate(
                 total=Sum('item_amount')
             )['total'] or 0
 
@@ -436,6 +441,7 @@ def download_payment_receipt_pdf(request, receipt_id):
         'company': company,
         'receipt': receipt,
         'allocations_grouped': grouped,
+        'unallocated_amount': receipt.unallocated_amount,
         'invoice_numbers': invoice_numbers,
     })
 
